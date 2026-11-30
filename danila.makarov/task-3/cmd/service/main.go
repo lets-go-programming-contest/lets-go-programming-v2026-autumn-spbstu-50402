@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strconv"
 	"strings"
 
 	"golang.org/x/text/encoding/charmap"
@@ -24,6 +26,12 @@ type CurrencyXML struct {
 	Value    string `xml:"Value"`
 }
 
+type Currency struct {
+	NumCode  int
+	CharCode string
+	Value    float64
+}
+
 type Rates struct {
 	XMLName    xml.Name      `xml:"ValCurs"`
 	Currencies []CurrencyXML `xml:"Valute"`
@@ -35,6 +43,29 @@ func charsetReader(charset string, input io.Reader) (io.Reader, error) {
 	}
 
 	return nil, fmt.Errorf("unsupported XML encoding: %s", charset)
+}
+
+func prepareCurrencies(rates []CurrencyXML) ([]Currency, error) {
+	currencies := make([]Currency, 0, len(rates))
+
+	for _, rate := range rates {
+		value, err := strconv.ParseFloat(strings.ReplaceAll(rate.Value, ",", "."), 64)
+		if err != nil {
+			return nil, err
+		}
+
+		currencies = append(currencies, Currency{
+			NumCode:  rate.NumCode,
+			CharCode: rate.CharCode,
+			Value:    value,
+		})
+	}
+
+	sort.SliceStable(currencies, func(i, j int) bool {
+		return currencies[i].Value > currencies[j].Value
+	})
+
+	return currencies, nil
 }
 
 func main() {
@@ -69,6 +100,10 @@ func main() {
 
 	var rates Rates
 	if err = decoder.Decode(&rates); err != nil {
+		panic(err)
+	}
+
+	if _, err = prepareCurrencies(rates.Currencies); err != nil {
 		panic(err)
 	}
 }
