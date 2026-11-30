@@ -105,6 +105,27 @@ func main() {
 		panic(err)
 	}
 
+	for {
+		token, tokenErr := decoder.Token()
+		if tokenErr == io.EOF {
+			break
+		}
+		if tokenErr != nil {
+			panic(tokenErr)
+		}
+
+		switch value := token.(type) {
+		case xml.Comment, xml.ProcInst:
+			continue
+		case xml.CharData:
+			if strings.TrimSpace(string(value)) == "" {
+				continue
+			}
+		}
+
+		panic("unexpected data after XML root")
+	}
+
 	currencies, err := prepareCurrencies(rates.Currencies)
 	if err != nil {
 		panic(err)
