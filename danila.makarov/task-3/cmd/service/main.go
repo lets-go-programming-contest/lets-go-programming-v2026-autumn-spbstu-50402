@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,9 +29,9 @@ type CurrencyXML struct {
 }
 
 type Currency struct {
-	NumCode  int
-	CharCode string
-	Value    float64
+	NumCode  int     `json:"num_code"`
+	CharCode string  `json:"char_code"`
+	Value    float64 `json:"value"`
 }
 
 type Rates struct {
@@ -103,7 +105,21 @@ func main() {
 		panic(err)
 	}
 
-	if _, err = prepareCurrencies(rates.Currencies); err != nil {
+	currencies, err := prepareCurrencies(rates.Currencies)
+	if err != nil {
+		panic(err)
+	}
+
+	data, err = json.MarshalIndent(currencies, "", "    ")
+	if err != nil {
+		panic(err)
+	}
+
+	if err = os.MkdirAll(filepath.Dir(config.OutputFile), 0755); err != nil {
+		panic(err)
+	}
+
+	if err = os.WriteFile(config.OutputFile, data, 0644); err != nil {
 		panic(err)
 	}
 }
