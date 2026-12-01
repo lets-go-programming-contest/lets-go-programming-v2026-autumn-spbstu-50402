@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -15,6 +16,11 @@ import (
 
 	"golang.org/x/text/encoding/charmap"
 	"gopkg.in/yaml.v3"
+)
+
+var (
+	errUnsupportedEncoding = errors.New("unsupported XML encoding")
+	errUnexpectedXMLData   = errors.New("unexpected data after XML root")
 )
 
 type Config struct {
@@ -44,7 +50,31 @@ func charsetReader(charset string, input io.Reader) (io.Reader, error) {
 		return charmap.Windows1251.NewDecoder().Reader(input), nil
 	}
 
-	return nil, fmt.Errorf("unsupported XML encoding: %s", charset)
+	return nil, fmt.Errorf("%w: %s", errUnsupportedEncoding, charset)
+}
+
+func checkXMLTail(decoder *xml.Decoder) error {
+	for {
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("read XML tail: %w", err)
+		}
+
+		switch value := token.(type) {
+		case xml.Comment, xml.ProcInst:
+			continue
+		case xml.CharData:
+			if strings.TrimSpace(string(value)) == "" {
+				continue
+			}
+		}
+
+		return errUnexpectedXMLData
+	}
 }
 
 func prepareCurrencies(rates []CurrencyXML) ([]Currency, error) {
@@ -53,7 +83,7 @@ func prepareCurrencies(rates []CurrencyXML) ([]Currency, error) {
 	for _, rate := range rates {
 		value, err := strconv.ParseFloat(strings.ReplaceAll(rate.Value, ",", "."), 64)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("parse currency value %q: %w", rate.Value, err)
 		}
 
 		currencies = append(currencies, Currency{
@@ -73,10 +103,6 @@ func prepareCurrencies(rates []CurrencyXML) ([]Currency, error) {
 func main() {
 	configPath := flag.String("config", "", "path to YAML configuration")
 	flag.Parse()
-
-	if *configPath == "" {
-		panic("config flag is required")
-	}
 
 	data, err := os.ReadFile(*configPath)
 	if err != nil {
@@ -105,25 +131,8 @@ func main() {
 		panic(err)
 	}
 
-	for {
-		token, tokenErr := decoder.Token()
-		if tokenErr == io.EOF {
-			break
-		}
-		if tokenErr != nil {
-			panic(tokenErr)
-		}
-
-		switch value := token.(type) {
-		case xml.Comment, xml.ProcInst:
-			continue
-		case xml.CharData:
-			if strings.TrimSpace(string(value)) == "" {
-				continue
-			}
-		}
-
-		panic("unexpected data after XML root")
+	if err = checkXMLTail(decoder); err != nil {
+		panic(err)
 	}
 
 	currencies, err := prepareCurrencies(rates.Currencies)
@@ -136,11 +145,11 @@ func main() {
 		panic(err)
 	}
 
-	if err = os.MkdirAll(filepath.Dir(config.OutputFile), 0755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(config.OutputFile), 0o755); err != nil {
 		panic(err)
 	}
 
-	if err = os.WriteFile(config.OutputFile, data, 0644); err != nil {
+	if err = os.WriteFile(config.OutputFile, data, 0o600); err != nil {
 		panic(err)
 	}
 }
