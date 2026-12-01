@@ -18,6 +18,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	directoryPermissions = 0o755
+	filePermissions      = 0o600
+)
+
 var (
 	errUnsupportedEncoding = errors.New("unsupported XML encoding")
 	errUnexpectedXMLData   = errors.New("unexpected data after XML root")
@@ -145,11 +150,11 @@ func main() {
 		panic(err)
 	}
 
-	if err = os.MkdirAll(filepath.Dir(config.OutputFile), 0o755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(config.OutputFile), directoryPermissions); err != nil {
 		panic(err)
 	}
 
-	if err = os.WriteFile(config.OutputFile, data, 0o600); err != nil {
+	if err = os.WriteFile(config.OutputFile, data, filePermissions); err != nil {
 		panic(err)
 	}
 }
