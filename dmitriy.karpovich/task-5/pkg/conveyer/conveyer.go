@@ -98,37 +98,6 @@ func (conveyer *Conveyer) RegisterSeparator(
 	})
 }
 
-func (conveyer *Conveyer) registerHandler(
-	channelNames []string,
-	createHandler func([]chan string) handlerFunc,
-) {
-	conveyer.mu.Lock()
-	defer conveyer.mu.Unlock()
-
-	if conveyer.started {
-		return
-	}
-
-	channels := make([]chan string, len(channelNames))
-	for index, name := range channelNames {
-		channels[index] = conveyer.create(name)
-	}
-
-	conveyer.handlers = append(conveyer.handlers, createHandler(channels))
-}
-
-func (conveyer *Conveyer) create(name string) chan string {
-	channel, exists := conveyer.channels[name]
-	if exists {
-		return channel
-	}
-
-	channel = make(chan string, conveyer.size)
-	conveyer.channels[name] = channel
-
-	return channel
-}
-
 func (conveyer *Conveyer) Send(input string, data string) error {
 	channel, exists := conveyer.findChannel(input)
 	if !exists {
@@ -152,15 +121,6 @@ func (conveyer *Conveyer) Send(input string, data string) error {
 	}
 }
 
-func (conveyer *Conveyer) findChannel(name string) (chan string, bool) {
-	conveyer.mu.RLock()
-	defer conveyer.mu.RUnlock()
-
-	channel, exists := conveyer.channels[name]
-
-	return channel, exists
-}
-
 func (conveyer *Conveyer) Recv(output string) (string, error) {
 	channel, exists := conveyer.findChannel(output)
 	if !exists {
@@ -173,20 +133,6 @@ func (conveyer *Conveyer) Recv(output string) (string, error) {
 	}
 
 	return value, nil
-}
-
-func (conveyer *Conveyer) closeChannels() {
-	close(conveyer.stop)
-
-	conveyer.sendMu.Lock()
-	defer conveyer.sendMu.Unlock()
-
-	conveyer.mu.Lock()
-	defer conveyer.mu.Unlock()
-
-	for _, channel := range conveyer.channels {
-		close(channel)
-	}
 }
 
 func (conveyer *Conveyer) Run(ctx context.Context) error {
@@ -205,33 +151,39 @@ func (conveyer *Conveyer) Run(ctx context.Context) error {
 	results := make(chan error, len(handlers))
 
 	var workerGroup sync.WaitGroup
+
 	workerGroup.Add(len(handlers))
 
 	for _, handler := range handlers {
 		go func(currentHandler handlerFunc) {
 			defer workerGroup.Done()
+
 			results <- currentHandler(runContext)
 		}(handler)
 	}
 
 	var runError error
-	completedHandlers := 0
 
-waitForHandlers:
-	for completedHandlers < len(handlers) {
+	completedHandlers := 0
+	waiting := true
+
+	for completedHandlers < len(handlers) && waiting {
 		select {
 		case handlerError := <-results:
 			completedHandlers++
+
 			if handlerError != nil {
 				runError = handlerError
+
 				cancel()
 
-				break waitForHandlers
+				waiting = false
 			}
+
 		case <-ctx.Done():
 			cancel()
 
-			break waitForHandlers
+			waiting = false
 		}
 	}
 
@@ -244,4 +196,58 @@ waitForHandlers:
 	}
 
 	return nil
+}
+
+func (conveyer *Conveyer) closeChannels() {
+	close(conveyer.stop)
+
+	conveyer.sendMu.Lock()
+	defer conveyer.sendMu.Unlock()
+
+	conveyer.mu.Lock()
+	defer conveyer.mu.Unlock()
+
+	for _, channel := range conveyer.channels {
+		close(channel)
+	}
+}
+
+func (conveyer *Conveyer) findChannel(name string) (chan string, bool) {
+	conveyer.mu.RLock()
+	defer conveyer.mu.RUnlock()
+
+	channel, exists := conveyer.channels[name]
+
+	return channel, exists
+}
+
+func (conveyer *Conveyer) create(name string) chan string {
+	channel, exists := conveyer.channels[name]
+	if exists {
+		return channel
+	}
+
+	channel = make(chan string, conveyer.size)
+	conveyer.channels[name] = channel
+
+	return channel
+}
+
+func (conveyer *Conveyer) registerHandler(
+	channelNames []string,
+	createHandler func([]chan string) handlerFunc,
+) {
+	conveyer.mu.Lock()
+	defer conveyer.mu.Unlock()
+
+	if conveyer.started {
+		return
+	}
+
+	channels := make([]chan string, len(channelNames))
+	for index, name := range channelNames {
+		channels[index] = conveyer.create(name)
+	}
+
+	conveyer.handlers = append(conveyer.handlers, createHandler(channels))
 }
