@@ -151,8 +151,13 @@ func (conveyer *Conveyer) Send(input string, data string) error {
 	}
 }
 
-func (conveyer *Conveyer) findChannel(input string) (any, any) {
-	panic("unimplemented")
+func (conveyer *Conveyer) findChannel(name string) (chan string, bool) {
+	conveyer.mu.RLock()
+	defer conveyer.mu.RUnlock()
+
+	channel, exists := conveyer.channels[name]
+
+	return channel, exists
 }
 
 func (conveyer *Conveyer) Recv(output string) (string, error) {
@@ -167,4 +172,18 @@ func (conveyer *Conveyer) Recv(output string) (string, error) {
 	}
 
 	return value, nil
+}
+
+func (conveyer *Conveyer) closeChannels() {
+	close(conveyer.stop)
+
+	conveyer.sendMu.Lock()
+	defer conveyer.sendMu.Unlock()
+
+	conveyer.mu.Lock()
+	defer conveyer.mu.Unlock()
+
+	for _, channel := range conveyer.channels {
+		close(channel)
+	}
 }
