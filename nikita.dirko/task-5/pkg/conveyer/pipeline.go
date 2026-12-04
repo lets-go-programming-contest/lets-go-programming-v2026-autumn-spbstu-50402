@@ -10,6 +10,8 @@ const Undefined = "undefined"
 
 var errChanNotFound = errors.New("chan not found")
 
+var _ conveyer = &Pipeline{}
+
 type handlerFunc func(context.Context) error
 
 type Pipeline struct {
