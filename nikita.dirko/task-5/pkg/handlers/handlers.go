@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 )
 
@@ -61,3 +62,41 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	}
 }
 
+func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
+	cases := make([]reflect.SelectCase, 0, len(inputs)+1)
+	cases = append(cases, reflect.SelectCase{
+		Dir:  reflect.SelectRecv,
+		Chan: reflect.ValueOf(ctx.Done()),
+	})
+
+	for _, input := range inputs {
+		cases = append(cases, reflect.SelectCase{
+			Dir:  reflect.SelectRecv,
+			Chan: reflect.ValueOf(input),
+		})
+	}
+
+	for len(cases) > 1 {
+		chosen, value, ok := reflect.Select(cases)
+		if chosen == 0 {
+			return nil
+		}
+
+		if !ok {
+			cases = append(cases[:chosen], cases[chosen+1:]...)
+			continue
+		}
+
+		if strings.Contains(value.String(), "no multiplexer") {
+			continue
+		}
+
+		select {
+		case output <- value.String():
+		case <-ctx.Done():
+			return nil
+		}
+	}
+
+	return nil
+}
