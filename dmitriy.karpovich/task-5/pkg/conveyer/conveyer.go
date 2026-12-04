@@ -3,6 +3,7 @@ package conveyer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -186,4 +187,61 @@ func (conveyer *Conveyer) closeChannels() {
 	for _, channel := range conveyer.channels {
 		close(channel)
 	}
+}
+
+func (conveyer *Conveyer) Run(ctx context.Context) error {
+	conveyer.mu.Lock()
+	if conveyer.started {
+		conveyer.mu.Unlock()
+
+		return ErrAlreadyRun
+	}
+
+	conveyer.started = true
+	handlers := append([]handlerFunc(nil), conveyer.handlers...)
+	conveyer.mu.Unlock()
+
+	runContext, cancel := context.WithCancel(ctx)
+	results := make(chan error, len(handlers))
+
+	var workerGroup sync.WaitGroup
+	workerGroup.Add(len(handlers))
+
+	for _, handler := range handlers {
+		go func(currentHandler handlerFunc) {
+			defer workerGroup.Done()
+			results <- currentHandler(runContext)
+		}(handler)
+	}
+
+	var runError error
+	completedHandlers := 0
+
+waitForHandlers:
+	for completedHandlers < len(handlers) {
+		select {
+		case handlerError := <-results:
+			completedHandlers++
+			if handlerError != nil {
+				runError = handlerError
+				cancel()
+
+				break waitForHandlers
+			}
+		case <-ctx.Done():
+			cancel()
+
+			break waitForHandlers
+		}
+	}
+
+	cancel()
+	workerGroup.Wait()
+	conveyer.closeChannels()
+
+	if runError != nil {
+		return fmt.Errorf("handler error: %w", runError)
+	}
+
+	return nil
 }
