@@ -64,6 +64,47 @@ func (p *Pipeline) RegisterSeparator(fn func(ctx context.Context, input chan str
 	})
 }
 
+
+func (p *Pipeline) Send(input string, data string) (err error) {
+	ch, ok := p.lookup(input)
+	if !ok {
+		return errChanNotFound
+	}
+
+	select {
+	case <-p.stop:
+		return errors.New("conveyer stopped")
+	default:
+	}
+
+	defer func() {
+		if recover() != nil {
+			err = errors.New("conveyer stopped")
+		}
+	}()
+
+	select {
+	case ch <- data:
+		return nil
+	case <-p.stop:
+		return errors.New("conveyer stopped")
+	}
+}
+
+func (p *Pipeline) Recv(output string) (string, error) {
+	ch, ok := p.lookup(output)
+	if !ok {
+		return "", errChanNotFound
+	}
+
+	data, ok := <-ch
+	if !ok {
+		return Undefined, nil
+	}
+
+	return data, nil
+}
+
 func (p *Pipeline) getOrCreate(name string) chan string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -85,3 +126,19 @@ func (p *Pipeline) register(handler handlerFunc) {
 	p.handlers = append(p.handlers, handler)
 }
 
+func (p *Pipeline) lookup(name string) (chan string, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+
+	ch, ok := p.channels[name]
+
+	return ch, ok
+}
+
+func closeSafely(ch chan string) {
+	defer func() {
+		_ = recover()
+	}()
+
+	close(ch)
+}
