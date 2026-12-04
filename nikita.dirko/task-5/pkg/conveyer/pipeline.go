@@ -13,8 +13,6 @@ var (
 	errConveyerStopped = errors.New("conveyer stopped")
 )
 
-var _ conveyer = (*Pipeline)(nil)
-
 type handlerFunc func(context.Context) error
 
 type Pipeline struct {
