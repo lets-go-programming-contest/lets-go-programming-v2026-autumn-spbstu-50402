@@ -8,10 +8,13 @@ import (
 	"github.com/Alastor20/task-5/pkg/handlers"
 )
 
-const shutdownDelay = 200 * time.Millisecond
+const (
+	shutdownDelay = 200 * time.Millisecond
+	bufferSize    = 5
+)
 
 func main() {
-	conv := conveyer.New(10)
+	conv := conveyer.New(bufferSize)
 
 	conv.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "dec")
 	conv.RegisterSeparator(handlers.SeparatorFunc, "dec", []string{"out1", "out2"})

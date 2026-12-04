@@ -8,9 +8,12 @@ import (
 
 const Undefined = "undefined"
 
-var errChanNotFound = errors.New("chan not found")
+var (
+	errChanNotFound    = errors.New("chan not found")
+	errConveyerStopped = errors.New("conveyer stopped")
+)
 
-var _ conveyer = &Pipeline{}
+var _ conveyer = (*Pipeline)(nil)
 
 type handlerFunc func(context.Context) error
 
@@ -28,42 +31,63 @@ type Pipeline struct {
 func New(size int) *Pipeline {
 	return &Pipeline{
 		size:     size,
+		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
+		handlers: nil,
 		stop:     make(chan struct{}),
+		stopOnce: sync.Once{},
 	}
 }
 
-func (p *Pipeline) RegisterDecorator(fn func(ctx context.Context, input chan string, output chan string) error, input string, output string) {
-	in := p.getOrCreate(input)
+func (p *Pipeline) RegisterDecorator(
+	handler func(ctx context.Context, input chan string, output chan string) error, input string, output string,
+) {
+	inputChannel := p.getOrCreate(input)
 	out := p.getOrCreate(output)
 
-	p.register(func(ctx context.Context) error {
-		return fn(ctx, in, out)
-	})
+	p.register(
+		func(ctx context.Context) error {
+			return handler(ctx, inputChannel, out)
+		},
+	)
 }
 
-func (p *Pipeline) RegisterMultiplexer(fn func(ctx context.Context, inputs []chan string, output chan string) error, inputs []string, output string) {
-	in := make([]chan string, 0, len(inputs))
+func (p *Pipeline) RegisterMultiplexer(
+	handler func(
+		ctx context.Context, inputs []chan string, output chan string,
+	) error, inputs []string, output string,
+) {
+	inputChannels := make([]chan string, 0, len(inputs))
+
 	for _, input := range inputs {
-		in = append(in, p.getOrCreate(input))
+		inputChannels = append(inputChannels, p.getOrCreate(input))
 	}
+
 	out := p.getOrCreate(output)
 
-	p.register(func(ctx context.Context) error {
-		return fn(ctx, in, out)
-	})
+	p.register(
+		func(ctx context.Context) error {
+			return handler(ctx, inputChannels, out)
+		},
+	)
 }
 
-func (p *Pipeline) RegisterSeparator(fn func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string) {
-	in := p.getOrCreate(input)
+func (p *Pipeline) RegisterSeparator(
+	handler func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string,
+) {
+	inputChannel := p.getOrCreate(input)
+
 	out := make([]chan string, 0, len(outputs))
+
 	for _, output := range outputs {
 		out = append(out, p.getOrCreate(output))
 	}
 
-	p.register(func(ctx context.Context) error {
-		return fn(ctx, in, out)
-	})
+	p.register(
+		func(ctx context.Context) error {
+			return handler(ctx, inputChannel, out)
+		},
+	)
 }
 
 func (p *Pipeline) Run(ctx context.Context) error {
@@ -77,13 +101,13 @@ func (p *Pipeline) Run(ctx context.Context) error {
 
 	errs := make(chan error, len(handlers))
 
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
-	wg.Add(len(handlers))
+	waitGroup.Add(len(handlers))
 
 	for _, handler := range handlers {
 		go func(h handlerFunc) {
-			defer wg.Done()
+			defer waitGroup.Done()
 
 			if err := h(runCtx); err != nil {
 				errs <- err
@@ -100,11 +124,13 @@ func (p *Pipeline) Run(ctx context.Context) error {
 
 	cancel()
 
-	p.stopOnce.Do(func() {
-		close(p.stop)
-	})
+	p.stopOnce.Do(
+		func() {
+			close(p.stop)
+		},
+	)
 
-	wg.Wait()
+	waitGroup.Wait()
 
 	p.mu.Lock()
 	for _, ch := range p.channels {
@@ -116,39 +142,39 @@ func (p *Pipeline) Run(ctx context.Context) error {
 }
 
 func (p *Pipeline) Send(input string, data string) (err error) {
-	ch, ok := p.lookup(input)
-	if !ok {
+	channel, found := p.lookup(input)
+	if !found {
 		return errChanNotFound
 	}
 
 	select {
 	case <-p.stop:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	default:
 	}
 
 	defer func() {
 		if recover() != nil {
-			err = errors.New("conveyer stopped")
+			err = errConveyerStopped
 		}
 	}()
 
 	select {
-	case ch <- data:
+	case channel <- data:
 		return nil
 	case <-p.stop:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	}
 }
 
 func (p *Pipeline) Recv(output string) (string, error) {
-	ch, ok := p.lookup(output)
-	if !ok {
+	channel, found := p.lookup(output)
+	if !found {
 		return "", errChanNotFound
 	}
 
-	data, ok := <-ch
-	if !ok {
+	data, received := <-channel
+	if !received {
 		return Undefined, nil
 	}
 

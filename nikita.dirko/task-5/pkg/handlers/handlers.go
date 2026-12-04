@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+var errCannotBeDecorated = errors.New("can't be decorated")
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
 		select {
@@ -18,7 +20,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if strings.Contains(data, "no decorator") {
-				return errors.New("can't be decorated")
+				return errCannotBeDecorated
 			}
 
 			if !strings.HasPrefix(data, "decorated: ") {
@@ -67,12 +69,14 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	cases = append(cases, reflect.SelectCase{
 		Dir:  reflect.SelectRecv,
 		Chan: reflect.ValueOf(ctx.Done()),
+		Send: reflect.Value{},
 	})
 
 	for _, input := range inputs {
 		cases = append(cases, reflect.SelectCase{
 			Dir:  reflect.SelectRecv,
 			Chan: reflect.ValueOf(input),
+			Send: reflect.Value{},
 		})
 	}
 
@@ -84,6 +88,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 
 		if !ok {
 			cases = append(cases[:chosen], cases[chosen+1:]...)
+
 			continue
 		}
 
