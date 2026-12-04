@@ -2,7 +2,16 @@ package conveyer
 
 import (
 	"context"
+	"errors"
 	"sync"
+)
+
+const Undefined = "undefined"
+
+var (
+	ErrNoChannels    = errors.New("chan not found")
+	ErrChannelClosed = errors.New("conveyer stopped")
+	ErrAlreadyRun    = errors.New("conveyer has already been run")
 )
 
 type handlerFunc func(context.Context) error
@@ -117,4 +126,45 @@ func (conveyer *Conveyer) create(name string) chan string {
 	conveyer.channels[name] = channel
 
 	return channel
+}
+
+func (conveyer *Conveyer) Send(input string, data string) error {
+	channel, exists := conveyer.findChannel(input)
+	if !exists {
+		return ErrNoChannels
+	}
+
+	conveyer.sendMu.RLock()
+	defer conveyer.sendMu.RUnlock()
+
+	select {
+	case <-conveyer.stop:
+		return ErrChannelClosed
+	default:
+	}
+
+	select {
+	case channel <- data:
+		return nil
+	case <-conveyer.stop:
+		return ErrChannelClosed
+	}
+}
+
+func (conveyer *Conveyer) findChannel(input string) (any, any) {
+	panic("unimplemented")
+}
+
+func (conveyer *Conveyer) Recv(output string) (string, error) {
+	channel, exists := conveyer.findChannel(output)
+	if !exists {
+		return "", ErrNoChannels
+	}
+
+	value, ok := <-channel
+	if !ok {
+		return Undefined, nil
+	}
+
+	return value, nil
 }
