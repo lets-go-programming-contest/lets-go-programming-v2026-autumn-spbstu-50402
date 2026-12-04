@@ -64,6 +64,54 @@ func (p *Pipeline) RegisterSeparator(fn func(ctx context.Context, input chan str
 	})
 }
 
+func (p *Pipeline) Run(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	p.mu.RLock()
+	handlers := make([]handlerFunc, len(p.handlers))
+	copy(handlers, p.handlers)
+	p.mu.RUnlock()
+
+	errs := make(chan error, len(handlers))
+
+	var wg sync.WaitGroup
+
+	wg.Add(len(handlers))
+
+	for _, handler := range handlers {
+		go func(h handlerFunc) {
+			defer wg.Done()
+
+			if err := h(runCtx); err != nil {
+				errs <- err
+			}
+		}(handler)
+	}
+
+	var runErr error
+
+	select {
+	case <-ctx.Done():
+	case runErr = <-errs:
+	}
+
+	cancel()
+
+	p.stopOnce.Do(func() {
+		close(p.stop)
+	})
+
+	wg.Wait()
+
+	p.mu.Lock()
+	for _, ch := range p.channels {
+		closeSafely(ch)
+	}
+	p.mu.Unlock()
+
+	return runErr
+}
 
 func (p *Pipeline) Send(input string, data string) (err error) {
 	ch, ok := p.lookup(input)
