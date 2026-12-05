@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -11,11 +11,16 @@ import (
 	"github.com/Jaroslaw-super1/task-5/pkg/handlers"
 )
 
+const (
+	channelBufferSize = 4
+	outputMessages    = 4
+)
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pipeline := conveyer.New(4)
+	pipeline := conveyer.New(channelBufferSize)
 	pipeline.RegisterDecorator(handlers.PrefixDecoratorFunc, "in", "decorated")
 	pipeline.RegisterSeparator(handlers.SeparatorFunc, "decorated", []string{"left", "right"})
 	pipeline.RegisterMultiplexer(handlers.MultiplexerFunc, []string{"left", "right"}, "merged")
@@ -29,31 +34,38 @@ func main() {
 	input := []string{"one", "two", "no multiplexer", "decorated: three", "four"}
 	for _, value := range input {
 		if err := pipeline.Send("in", value); err != nil {
-			fmt.Println("send error:", err)
+			log.Println("send error:", err)
+
 			stop()
 			<-runResult
+
 			return
 		}
 	}
 
-	for i := 0; i < 4; i++ {
+	for range outputMessages {
 		value, err := pipeline.Recv("out")
 		if err != nil {
-			fmt.Println("recv error:", err)
+			log.Println("recv error:", err)
+
 			break
 		}
-		fmt.Println(value)
+
+		log.Println(value)
 	}
 
 	stop()
 
 	if err := <-runResult; err != nil {
-		fmt.Println("run error:", err)
+		log.Println("run error:", err)
 	}
 
-	if value, err := pipeline.Recv("out"); err != nil {
-		fmt.Println("recv error:", err)
-	} else {
-		fmt.Println("after stop:", value)
+	value, err := pipeline.Recv("out")
+	if err != nil {
+		log.Println("recv error:", err)
+
+		return
 	}
+
+	log.Println("after stop:", value)
 }
