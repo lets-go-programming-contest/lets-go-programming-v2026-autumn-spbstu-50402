@@ -150,3 +150,18 @@ func (c *Conveyer) Send(input string, data string) error {
 		return context.Canceled
 	}
 }
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	c.mu.RLock()
+	ch, ok := c.chans[output]
+	c.mu.RUnlock()
+
+	if !ok {
+		return "", fmt.Errorf("conveyer: chan not found: %q", output)
+	}
+	data, ok := <-ch
+	if !ok {
+		return "undefined", nil
+	}
+	return data, nil
+}
