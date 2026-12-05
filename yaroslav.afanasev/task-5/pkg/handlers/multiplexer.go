@@ -10,32 +10,39 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	if len(inputs) == 0 {
 		return nil
 	}
-	var wg sync.WaitGroup
+
+	waitGroup := sync.WaitGroup{}
+	waitGroup.Add(len(inputs))
+
 	for _, input := range inputs {
-		input := input
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case data, ok := <-input:
-					if !ok {
-						return
-					}
-					if strings.Contains(data, "no multiplexer") {
-						continue
-					}
-					select {
-					case output <- data:
-					case <-ctx.Done():
-						return
-					}
-				}
-			}
-		}()
+		go forwardInput(ctx, input, output, &waitGroup)
 	}
-	wg.Wait()
+
+	waitGroup.Wait()
+
 	return nil
+}
+
+func forwardInput(
+	ctx context.Context,
+	input chan string,
+	output chan string,
+	waitGroup *sync.WaitGroup,
+) {
+	defer waitGroup.Done()
+
+	for {
+		data, opened := receive(ctx, input)
+		if !opened {
+			return
+		}
+
+		if strings.Contains(data, "no multiplexer") {
+			continue
+		}
+
+		if !trySend(ctx, output, data) {
+			return
+		}
+	}
 }
