@@ -2,6 +2,7 @@ package conveyer
 
 import (
 	"context"
+	"fmt"
 	"sync"
 )
 
@@ -120,4 +121,32 @@ func (c *Conveyer) RegisterSeparator(
 		input:   input,
 		outputs: append([]string(nil), outputs...),
 	})
+}
+
+func (c *Conveyer) Send(input string, data string) error {
+	c.mu.RLock()
+	ch, ok := c.chans[input]
+	if !ok {
+		c.mu.RUnlock()
+		return fmt.Errorf("conveyer: chan not found: %q", input)
+	}
+	if c.stopped {
+		c.mu.RUnlock()
+		return context.Canceled
+	}
+	c.sendWg.Add(1)
+	ctx := c.ctx
+	done := c.done
+	c.mu.RUnlock()
+
+	defer c.sendWg.Done()
+
+	select {
+	case ch <- data:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-done:
+		return context.Canceled
+	}
 }
