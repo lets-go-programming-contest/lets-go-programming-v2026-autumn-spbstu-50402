@@ -76,3 +76,43 @@ func (c *Conveyer) ensureChanLocked(id string) chan string {
 	}
 	return ch
 }
+
+func (c *Conveyer) RegisterMultiplexer(
+	fn func(ctx context.Context, inputs []chan string, output chan string) error,
+	inputs []string,
+	output string,
+) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, input := range inputs {
+		c.ensureChanLocked(input)
+	}
+	c.ensureChanLocked(output)
+
+	c.multiplexers = append(c.multiplexers, multiplexer{
+		fn:     fn,
+		inputs: append([]string(nil), inputs...),
+		output: output,
+	})
+}
+
+func (c *Conveyer) RegisterSeparator(
+	fn func(ctx context.Context, input chan string, outputs []chan string) error,
+	input string,
+	outputs []string,
+) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.ensureChanLocked(input)
+	for _, output := range outputs {
+		c.ensureChanLocked(output)
+	}
+
+	c.separators = append(c.separators, separator{
+		fn:      fn,
+		input:   input,
+		outputs: append([]string(nil), outputs...),
+	})
+}
