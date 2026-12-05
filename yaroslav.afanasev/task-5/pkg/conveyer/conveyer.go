@@ -37,6 +37,10 @@ type Conveyer struct {
 	separators   []separator
 
 	ctx context.Context
+
+	done    chan struct{}
+	stopped bool
+	sendWg  sync.WaitGroup
 }
 
 func New(size int) *Conveyer {
@@ -47,6 +51,7 @@ func New(size int) *Conveyer {
 		size:  size,
 		chans: make(map[string]chan string),
 		ctx:   context.Background(),
+		done:  make(chan struct{}),
 	}
 }
 
