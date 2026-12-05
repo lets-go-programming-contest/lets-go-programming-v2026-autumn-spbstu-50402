@@ -2,6 +2,7 @@ package conveyer
 
 import (
 	"context"
+	"sync"
 )
 
 type decoratorFunc func(ctx context.Context, input chan string, output chan string) error
@@ -24,4 +25,27 @@ type separator struct {
 	fn      separatorFunc
 	input   string
 	outputs []string
+}
+
+type Conveyer struct {
+	size int
+
+	mu           sync.RWMutex
+	chans        map[string]chan string
+	decorators   []decorator
+	multiplexers []multiplexer
+	separators   []separator
+
+	ctx context.Context
+}
+
+func New(size int) *Conveyer {
+	if size < 0 {
+		size = 0
+	}
+	return &Conveyer{
+		size:  size,
+		chans: make(map[string]chan string),
+		ctx:   context.Background(),
+	}
 }
