@@ -49,3 +49,30 @@ func New(size int) *Conveyer {
 		ctx:   context.Background(),
 	}
 }
+
+func (c *Conveyer) RegisterDecorator(
+	fn func(ctx context.Context, input chan string, output chan string) error,
+	input string,
+	output string,
+) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.ensureChanLocked(input)
+	c.ensureChanLocked(output)
+
+	c.decorators = append(c.decorators, decorator{
+		fn:     fn,
+		input:  input,
+		output: output,
+	})
+}
+
+func (c *Conveyer) ensureChanLocked(id string) chan string {
+	ch, ok := c.chans[id]
+	if !ok {
+		ch = make(chan string, c.size)
+		c.chans[id] = ch
+	}
+	return ch
+}
