@@ -39,9 +39,11 @@ type Conveyer struct {
 
 	ctx context.Context
 
-	done    chan struct{}
-	stopped bool
-	sendWg  sync.WaitGroup
+	done     chan struct{}
+	stopped  bool
+	sendWg   sync.WaitGroup
+	stopOnce sync.Once
+	closed   bool
 }
 
 func New(size int) *Conveyer {
@@ -123,6 +125,81 @@ func (c *Conveyer) RegisterSeparator(
 	})
 }
 
+func (c *Conveyer) Run(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	c.mu.Lock()
+	c.ctx = runCtx
+	c.mu.Unlock()
+
+	c.mu.RLock()
+	decorators := append([]decorator(nil), c.decorators...)
+	multiplexers := append([]multiplexer(nil), c.multiplexers...)
+	separators := append([]separator(nil), c.separators...)
+	chans := make(map[string]chan string, len(c.chans))
+	for id, ch := range c.chans {
+		chans[id] = ch
+	}
+	c.mu.RUnlock()
+
+	var (
+		runWg   sync.WaitGroup
+		errOnce sync.Once
+		runErr  error
+	)
+
+	start := func(fn func() error) {
+		runWg.Add(1)
+		go func() {
+			defer runWg.Done()
+			if err := fn(); err != nil {
+				errOnce.Do(func() { runErr = err })
+				cancel()
+			}
+		}()
+	}
+
+	for _, d := range decorators {
+		d := d
+		start(func() error { return d.fn(runCtx, chans[d.input], chans[d.output]) })
+	}
+	for _, m := range multiplexers {
+		m := m
+		inputs := make([]chan string, len(m.inputs))
+		for i, id := range m.inputs {
+			inputs[i] = chans[id]
+		}
+		start(func() error { return m.fn(runCtx, inputs, chans[m.output]) })
+	}
+	for _, s := range separators {
+		s := s
+		outputs := make([]chan string, len(s.outputs))
+		for i, id := range s.outputs {
+			outputs[i] = chans[id]
+		}
+		start(func() error { return s.fn(runCtx, chans[s.input], outputs) })
+	}
+
+	<-runCtx.Done()
+
+	cancel()
+	c.stop()
+	c.sendWg.Wait()
+	runWg.Wait()
+
+	c.mu.Lock()
+	if !c.closed {
+		c.closed = true
+		for _, ch := range c.chans {
+			close(ch)
+		}
+	}
+	c.mu.Unlock()
+
+	return runErr
+}
+
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.RLock()
 	ch, ok := c.chans[input]
@@ -164,4 +241,13 @@ func (c *Conveyer) Recv(output string) (string, error) {
 		return "undefined", nil
 	}
 	return data, nil
+}
+
+func (c *Conveyer) stop() {
+	c.stopOnce.Do(func() {
+		c.mu.Lock()
+		c.stopped = true
+		c.mu.Unlock()
+		close(c.done)
+	})
 }
