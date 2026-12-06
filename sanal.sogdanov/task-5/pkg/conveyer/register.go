@@ -60,13 +60,13 @@ func (c *Conveyer) register(bind func() func(context.Context) error) {
 }
 
 func (c *Conveyer) channel(name string) chan string {
-	ch, exists := c.channels[name]
+	Channel, exists := c.channels[name]
 	if !exists {
-		ch = make(chan string, c.size)
-		c.channels[name] = ch
+		Channel = make(chan string, c.size)
+		c.channels[name] = Channel
 	}
 
-	return ch
+	return Channel
 }
 
 func (c *Conveyer) channelList(names []string) []chan string {
