@@ -76,8 +76,10 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	var runErr error
 	select {
 	case <-ctx.Done():
-		runErr = ctx.Err()
 	case runErr = <-handlerErrors:
+		if contextErr := ctx.Err(); contextErr != nil && errors.Is(runErr, contextErr) {
+			runErr = nil
+		}
 	}
 
 	close(c.stopping)
