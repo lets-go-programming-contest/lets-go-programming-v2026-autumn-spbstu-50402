@@ -9,7 +9,11 @@ import (
 
 const Undefined = "undefined"
 
-var errStopped = errors.New("conveyer stopped")
+var (
+	errAlreadyStarted  = errors.New("conveyer already started")
+	errChannelNotFound = errors.New("chan not found")
+	errStopped         = errors.New("conveyer stopped")
+)
 
 type Conveyer struct {
 	size int
@@ -26,7 +30,11 @@ type Conveyer struct {
 func New(size int) *Conveyer {
 	return &Conveyer{
 		size:     size,
+		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
+		handlers: nil,
+		started:  false,
+		sendMu:   sync.RWMutex{},
 		stopping: make(chan struct{}),
 	}
 }
@@ -35,8 +43,10 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.mu.Lock()
 	if c.started {
 		c.mu.Unlock()
-		return errors.New("conveyer already started")
+
+		return errAlreadyStarted
 	}
+
 	c.started = true
 	c.mu.Unlock()
 
@@ -44,18 +54,23 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	defer cancel()
 
 	var workers sync.WaitGroup
+
 	handlerErrors := make(chan error, 1)
-	for _, handler := range c.handlers {
-		workers.Add(1)
-		go func(run func(context.Context) error) {
-			defer workers.Done()
-			if err := run(workerCtx); err != nil {
-				select {
-				case handlerErrors <- err:
-				default:
-				}
+	runHandler := func(handler func(context.Context) error) {
+		defer workers.Done()
+
+		if err := handler(workerCtx); err != nil {
+			select {
+			case handlerErrors <- err:
+			default:
 			}
-		}(handler)
+		}
+	}
+
+	workers.Add(len(c.handlers))
+
+	for _, handler := range c.handlers {
+		go runHandler(handler)
 	}
 
 	var runErr error
@@ -79,7 +94,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 }
 
 func (c *Conveyer) Send(input string, data string) error {
-	ch, err := c.lookup(input)
+	inputChannel, err := c.lookup(input)
 	if err != nil {
 		return err
 	}
@@ -96,31 +111,33 @@ func (c *Conveyer) Send(input string, data string) error {
 	select {
 	case <-c.stopping:
 		return errStopped
-	case ch <- data:
+	case inputChannel <- data:
 		return nil
 	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	ch, err := c.lookup(output)
+	outputChannel, err := c.lookup(output)
 	if err != nil {
 		return "", err
 	}
 
-	value, ok := <-ch
+	value, ok := <-outputChannel
 	if !ok {
 		return Undefined, nil
 	}
+
 	return value, nil
 }
 
 func (c *Conveyer) lookup(name string) (chan string, error) {
 	c.mu.RLock()
-	ch, exists := c.channels[name]
+	namedChannel, exists := c.channels[name]
 	c.mu.RUnlock()
 
 	if !exists {
-		return nil, fmt.Errorf("chan not found: %q", name)
+		return nil, fmt.Errorf("%w: %q", errChannelNotFound, name)
 	}
-	return ch, nil
+
+	return namedChannel, nil
 }
