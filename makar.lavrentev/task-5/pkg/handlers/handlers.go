@@ -21,8 +21,10 @@ func PrefixDecoratorFunc(
 	output chan string,
 ) error {
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 
 		select {
@@ -33,18 +35,15 @@ func PrefixDecoratorFunc(
 				return nil
 			}
 
-			if strings.Contains(data, noDecoratorMarker) {
-				return ErrCantBeDecorated
-			}
-
-			if !strings.HasPrefix(data, decoratedPrefix) {
-				data = decoratedPrefix + data
+			decorated, err := decorate(data)
+			if err != nil {
+				return err
 			}
 
 			select {
 			case <-ctx.Done():
 				return nil
-			case output <- data:
+			case output <- decorated:
 			}
 		}
 	}
@@ -58,8 +57,10 @@ func SeparatorFunc(
 	index := 0
 
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 
 		select {
@@ -79,37 +80,6 @@ func SeparatorFunc(
 				return nil
 			case outputs[index] <- data:
 				index = (index + 1) % len(outputs)
-			}
-		}
-	}
-}
-
-func forwardInput(
-	ctx context.Context,
-	input chan string,
-	output chan string,
-) {
-	for {
-		if ctx.Err() != nil {
-			return
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case data, ok := <-input:
-			if !ok {
-				return
-			}
-
-			if strings.Contains(data, noMultiplexerMarker) {
-				continue
-			}
-
-			select {
-			case <-ctx.Done():
-				return
-			case output <- data:
 			}
 		}
 	}
@@ -135,4 +105,49 @@ func MultiplexerFunc(
 	waitGroup.Wait()
 
 	return nil
+}
+
+func decorate(data string) (string, error) {
+	if strings.Contains(data, noDecoratorMarker) {
+		return "", ErrCantBeDecorated
+	}
+
+	if !strings.HasPrefix(data, decoratedPrefix) {
+		return decoratedPrefix + data, nil
+	}
+
+	return data, nil
+}
+
+func forwardInput(
+	ctx context.Context,
+	input chan string,
+	output chan string,
+) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case data, ok := <-input:
+			if !ok {
+				return
+			}
+
+			if strings.Contains(data, noMultiplexerMarker) {
+				continue
+			}
+
+			select {
+			case <-ctx.Done():
+				return
+			case output <- data:
+			}
+		}
+	}
 }
