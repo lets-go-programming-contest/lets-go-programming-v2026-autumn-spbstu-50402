@@ -3,7 +3,10 @@ package conveyer
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const undefinedData = "undefined"
@@ -22,9 +25,11 @@ type Conveyer struct {
 
 func New(size int) *Conveyer {
 	return &Conveyer{
+		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
 		handlers: make([]handlerFunc, 0),
 		chanSize: max(size, 0),
+		closed:   false,
 	}
 }
 
@@ -92,34 +97,19 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	copy(handlers, c.handlers)
 	c.mu.RUnlock()
 
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	var (
-		waitGroup sync.WaitGroup
-		errOnce   sync.Once
-		runErr    error
-	)
+	group, runCtx := errgroup.WithContext(ctx)
 
 	for _, handler := range handlers {
-		waitGroup.Add(1)
-
-		go func(runHandler handlerFunc) {
-			defer waitGroup.Done()
-
-			if err := runHandler(runCtx); err != nil {
-				errOnce.Do(func() {
-					runErr = err
-
-					cancel()
-				})
-			}
-		}(handler)
+		group.Go(func() error {
+			return handler(runCtx)
+		})
 	}
 
-	waitGroup.Wait()
+	if err := group.Wait(); err != nil {
+		return fmt.Errorf("run conveyer: %w", err)
+	}
 
-	return runErr
+	return nil
 }
 
 func (c *Conveyer) Send(input string, data string) error {
