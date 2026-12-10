@@ -2,7 +2,13 @@ package conveyer
 
 import (
 	"context"
+	"errors"
 	"sync"
+)
+
+var (
+	errChannelNotFound = errors.New("chan not found")
+	errStopped         = errors.New("conveyer stopped")
 )
 
 type Conveyer struct {
@@ -109,4 +115,39 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	}
 
 	return err
+}
+
+func (c *Conveyer) Send(input, data string) error {
+	channel := c.channels[input]
+	if channel == nil {
+		return errChannelNotFound
+	}
+
+	c.sendMu.RLock()
+	defer c.sendMu.RUnlock()
+
+	if c.closed {
+		return errStopped
+	}
+
+	select {
+	case channel <- data:
+		return nil
+	case <-c.done:
+		return errStopped
+	}
+}
+
+func (c *Conveyer) Recv(output string) (string, error) {
+	channel := c.channels[output]
+	if channel == nil {
+		return "", errChannelNotFound
+	}
+
+	value, ok := <-channel
+	if !ok {
+		return "undefined", nil
+	}
+
+	return value, nil
 }
