@@ -1,4 +1,4 @@
-package wifi
+package wifi_test
 
 import (
 	"errors"
@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/KuzRK/task-6/internal/wifi"
 	mdwifi "github.com/mdlayher/wifi"
 )
 
@@ -17,7 +18,7 @@ func TestWiFiServiceGetAddresses(t *testing.T) {
 	first := net.HardwareAddr{0x02, 0x11, 0x22, 0x33, 0x44, 0x55}
 	second := net.HardwareAddr{0x02, 0xaa, 0xbb, 0xcc, 0xdd, 0xee}
 
-	testWiFiInterfaces(t, WiFiService.GetAddresses,
+	testWiFiInterfaces(t, wifi.WiFiService.GetAddresses,
 		[]*mdwifi.Interface{
 			{Name: "Dima", HardwareAddr: first},
 			{Name: "Egor", HardwareAddr: second},
@@ -29,7 +30,7 @@ func TestWiFiServiceGetAddresses(t *testing.T) {
 func TestWiFiServiceGetNames(t *testing.T) {
 	t.Parallel()
 
-	testWiFiInterfaces(t, WiFiService.GetNames,
+	testWiFiInterfaces(t, wifi.WiFiService.GetNames,
 		[]*mdwifi.Interface{{Name: "Dima"}, {Name: "Egor"}, {Name: "Anna"}},
 		[]string{"Dima", "Egor", "Anna"},
 	)
@@ -37,7 +38,7 @@ func TestWiFiServiceGetNames(t *testing.T) {
 
 func testWiFiInterfaces[T any](
 	t *testing.T,
-	call func(WiFiService) ([]T, error),
+	call func(wifi.WiFiService) ([]T, error),
 	interfaces []*mdwifi.Interface,
 	wantItems []T,
 ) {
@@ -62,7 +63,7 @@ func testWiFiInterfaces[T any](
 			handle := NewMockWiFiHandle(t)
 			handle.On("Interfaces").Return(tc.interfaces, tc.sourceErr).Once()
 
-			got, err := call(New(handle))
+			got, err := call(wifi.New(handle))
 			if !errors.Is(err, tc.sourceErr) {
 				t.Fatalf("error = %v, want %v", err, tc.sourceErr)
 			}

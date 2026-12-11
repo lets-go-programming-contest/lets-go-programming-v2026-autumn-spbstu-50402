@@ -1,4 +1,4 @@
-package db
+package db_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/KuzRK/task-6/internal/db"
 )
 
 var (
@@ -17,7 +18,7 @@ var (
 type namesMethod struct {
 	name  string
 	query string
-	call  func(DBService) ([]string, error)
+	call  func(db.DBService) ([]string, error)
 	names []string
 }
 
@@ -28,13 +29,13 @@ func TestDBServiceNames(t *testing.T) {
 		{
 			name:  "GetNames",
 			query: "SELECT name FROM users",
-			call:  DBService.GetNames,
+			call:  db.DBService.GetNames,
 			names: []string{"Dima", "Egor", "Anna", "Dima"},
 		},
 		{
 			name:  "GetUniqueNames",
 			query: "SELECT DISTINCT name FROM users",
-			call:  DBService.GetUniqueNames,
+			call:  db.DBService.GetUniqueNames,
 			names: []string{"Dima", "Egor", "Anna"},
 		},
 	}
@@ -151,7 +152,7 @@ func (method namesMethod) testErrors(t *testing.T) {
 	}
 }
 
-func newMockQuery(t *testing.T, sql string) (DBService, *sqlmock.ExpectedQuery) {
+func newMockQuery(t *testing.T, sql string) (db.DBService, *sqlmock.ExpectedQuery) {
 	t.Helper()
 
 	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
@@ -171,5 +172,5 @@ func newMockQuery(t *testing.T, sql string) (DBService, *sqlmock.ExpectedQuery) 
 		}
 	})
 
-	return New(conn), mock.ExpectQuery(sql).WithoutArgs()
+	return db.New(conn), mock.ExpectQuery(sql).WithoutArgs()
 }
