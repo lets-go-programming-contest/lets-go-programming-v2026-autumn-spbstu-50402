@@ -2,14 +2,43 @@
 
 package algorithms
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+)
 
 func PrefixDecoratorFunc(
 	ctx context.Context,
 	input chan string,
 	output chan string,
 ) error {
-	return nil // TODO
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+
+		case data, ok := <-input:
+			if !ok {
+				return nil
+			}
+
+			if strings.Contains(data, "no decorator") {
+				return errors.New("can’t be decorated")
+			}
+
+			if !strings.HasPrefix(data, "decorated: ") {
+				data = "decorated: " + data
+			}
+
+			select {
+			case output <- data:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
 }
 
 func MultiplexerFunc(
@@ -17,7 +46,41 @@ func MultiplexerFunc(
 	inputs []chan string,
 	output chan string,
 ) error {
-	return nil // TODO
+	var wg sync.WaitGroup
+
+	wg.Add(len(inputs))
+
+	for _, input := range inputs {
+		go func(ch chan string) {
+			defer wg.Done()
+
+			for {
+				select {
+				case <-ctx.Done():
+					return
+
+				case data, ok := <-ch:
+					if !ok {
+						return
+					}
+
+					if strings.Contains(data, "no multiplexer") {
+						continue
+					}
+
+					select {
+					case output <- data:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}(input)
+	}
+
+	wg.Wait()
+
+	return nil
 }
 
 func SeparatorFunc(
@@ -25,5 +88,29 @@ func SeparatorFunc(
 	input chan string,
 	outputs []chan string,
 ) error {
-	return nil // TODO
+	if len(outputs) == 0 {
+		return errors.New("no output channels")
+	}
+
+	index := 0
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+
+		case data, ok := <-input:
+			if !ok {
+				return nil
+			}
+
+			select {
+			case outputs[index] <- data:
+				index = (index + 1) % len(outputs)
+
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
 }
