@@ -31,3 +31,17 @@ func (f *Factory) findWire(name string) (chan string, bool) {
 
 	return ch, ok
 }
+
+func (f *Factory) Recv(output string) (string, error) {
+	ch, ok := f.findWire(output)
+	if !ok {
+		return "", errMissingWire
+	}
+
+	value, open := <-ch
+	if !open {
+		return "undefined", nil
+	}
+
+	return value, nil
+}
