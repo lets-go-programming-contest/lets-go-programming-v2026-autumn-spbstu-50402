@@ -1,51 +1,47 @@
-package wifi
+package wifi_test
 
 import (
-	mdlayherwifi "github.com/mdlayher/wifi"
-	mock "github.com/stretchr/testify/mock"
+	"fmt"
+	"testing"
+
+	mdwifi "github.com/mdlayher/wifi"
+	"github.com/stretchr/testify/mock"
 )
 
 type MockWiFiHandle struct {
 	mock.Mock
 }
 
-func (_m *MockWiFiHandle) Interfaces() ([]*mdlayherwifi.Interface, error) {
-	ret := _m.Called()
+func (handle *MockWiFiHandle) Interfaces() ([]*mdwifi.Interface, error) {
+	arguments := handle.Called()
 
-	if len(ret) == 0 {
-		panic("no return value specified for Interfaces")
-	}
+	var interfaces []*mdwifi.Interface
 
-	var r0 []*mdlayherwifi.Interface
-	var r1 error
-	if rf, ok := ret.Get(0).(func() ([]*mdlayherwifi.Interface, error)); ok {
-		return rf()
-	}
-	if rf, ok := ret.Get(0).(func() []*mdlayherwifi.Interface); ok {
-		r0 = rf()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]*mdlayherwifi.Interface)
+	if value := arguments.Get(0); value != nil {
+		result, ok := value.([]*mdwifi.Interface)
+		if !ok {
+			panic("Interfaces mock: first result must be a slice of Wi-Fi interfaces")
 		}
+
+		interfaces = result
 	}
 
-	if rf, ok := ret.Get(1).(func() error); ok {
-		r1 = rf()
-	} else {
-		r1 = ret.Error(1)
+	if err := arguments.Error(1); err != nil {
+		return interfaces, fmt.Errorf("mock Interfaces: %w", err)
 	}
 
-	return r0, r1
+	return interfaces, nil
 }
 
-func NewMockWiFiHandle(t interface {
-	mock.TestingT
-	Cleanup(func())
-}) *MockWiFiHandle {
-	mock := &MockWiFiHandle{}
-	mock.Mock.Test(t)
+func NewMockWiFiHandle(t *testing.T) *MockWiFiHandle {
+	t.Helper()
 
-	t.Cleanup(func() { mock.AssertExpectations(t) })
+	handle := &MockWiFiHandle{}
+	handle.Mock.Test(t)
 
-	return mock
+	t.Cleanup(func() {
+		handle.AssertExpectations(t)
+	})
+
+	return handle
 }
