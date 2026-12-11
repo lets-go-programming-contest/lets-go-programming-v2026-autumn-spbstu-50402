@@ -1,10 +1,14 @@
-// основные структуры и методы конвейера
 package conveyer
 
 import (
 	"context"
 	"errors"
 	"sync"
+)
+
+var (
+	errChanNotFound    = errors.New("chan not found")
+	errConveyerStopped = errors.New("conveyer stopped")
 )
 
 type Handler interface {
@@ -15,9 +19,8 @@ type Conveyer struct {
 	size     int
 	channels map[string]chan string
 	handlers []Handler
-
-	mutex sync.RWMutex
-	done  chan struct{}
+	mutex    sync.RWMutex
+	done     chan struct{}
 }
 
 func New(size int) *Conveyer {
@@ -25,43 +28,41 @@ func New(size int) *Conveyer {
 		size:     size,
 		channels: make(map[string]chan string),
 		handlers: make([]Handler, 0),
+		mutex:    sync.RWMutex{},
 		done:     make(chan struct{}),
 	}
 }
 
 func (c *Conveyer) getOrCreateChannel(name string) chan string {
-	ch, ok := c.channels[name]
-
+	channel, ok := c.channels[name]
 	if !ok {
-		ch = make(chan string, c.size)
-		c.channels[name] = ch
+		channel = make(chan string, c.size)
+		c.channels[name] = channel
 	}
 
-	return ch
+	return channel
 }
 
-// ---
 func (c *Conveyer) RegisterDecorator(
-	fn func(context.Context, chan string, chan string) error,
+	handlerFunc func(context.Context, chan string, chan string) error,
 	input string,
 	output string,
 ) {
 	decorator := &Decorator{
 		input:  c.getOrCreateChannel(input),
 		output: c.getOrCreateChannel(output),
-		fn:     fn,
+		fn:     handlerFunc,
 	}
 
 	c.handlers = append(c.handlers, decorator)
 }
 
 func (c *Conveyer) RegisterMultiplexer(
-	fn func(context.Context, []chan string, chan string) error,
+	handlerFunc func(context.Context, []chan string, chan string) error,
 	inputs []string,
 	output string,
 ) {
 	inputChannels := make([]chan string, len(inputs))
-
 	for i, name := range inputs {
 		inputChannels[i] = c.getOrCreateChannel(name)
 	}
@@ -69,19 +70,18 @@ func (c *Conveyer) RegisterMultiplexer(
 	multiplexer := &Multiplexer{
 		inputs: inputChannels,
 		output: c.getOrCreateChannel(output),
-		fn:     fn,
+		fn:     handlerFunc,
 	}
 
 	c.handlers = append(c.handlers, multiplexer)
 }
 
 func (c *Conveyer) RegisterSeparator(
-	fn func(context.Context, chan string, []chan string) error,
+	handlerFunc func(context.Context, chan string, []chan string) error,
 	input string,
 	outputs []string,
 ) {
 	outputChannels := make([]chan string, len(outputs))
-
 	for i, name := range outputs {
 		outputChannels[i] = c.getOrCreateChannel(name)
 	}
@@ -89,26 +89,26 @@ func (c *Conveyer) RegisterSeparator(
 	separator := &Separator{
 		input:   c.getOrCreateChannel(input),
 		outputs: outputChannels,
-		fn:      fn,
+		fn:      handlerFunc,
 	}
 
 	c.handlers = append(c.handlers, separator)
 }
 
-// Run - main logic
+// Run - main logic.
 func (c *Conveyer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
 	errChan := make(chan error, len(c.handlers))
 
-	wg.Add(len(c.handlers))
+	waitGroup.Add(len(c.handlers))
 
 	for _, handler := range c.handlers {
 		go func(h Handler) {
-			defer wg.Done()
+			defer waitGroup.Done()
 
 			err := h.Process(ctx)
 			if err != nil {
@@ -127,12 +127,12 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	cancel()
 	close(c.done)
 
-	wg.Wait()
+	waitGroup.Wait()
 
 	c.mutex.Lock()
 
-	for _, ch := range c.channels {
-		close(ch)
+	for _, channel := range c.channels {
+		close(channel)
 	}
 
 	c.mutex.Unlock()
@@ -144,35 +144,32 @@ func (c *Conveyer) Send(input string, data string) error {
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 
-	ch, ok := c.channels[input]
-
+	channel, ok := c.channels[input]
 	if !ok {
-		return errors.New("chan not found")
+		return errChanNotFound
 	}
 
 	select {
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	default:
 	}
 
 	select {
-	case ch <- data:
+	case channel <- data:
 		return nil
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	ch, ok := c.channels[output]
-
+	channel, ok := c.channels[output]
 	if !ok {
-		return "", errors.New("chan not found")
+		return "", errChanNotFound
 	}
 
-	data, ok := <-ch
-
+	data, ok := <-channel
 	if !ok {
 		return "undefined", nil
 	}

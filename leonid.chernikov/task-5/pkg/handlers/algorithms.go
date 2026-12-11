@@ -1,11 +1,15 @@
-// алгоритмы обработчиков
-package algorithms
+package handlers
 
 import (
 	"context"
 	"errors"
 	"strings"
 	"sync"
+)
+
+var (
+	errCannotDecorate   = errors.New("can’t be decorated")
+	errNoOutputChannels = errors.New("no output channels")
 )
 
 func PrefixDecoratorFunc(
@@ -17,14 +21,13 @@ func PrefixDecoratorFunc(
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case data, ok := <-input:
 			if !ok {
 				return nil
 			}
 
 			if strings.Contains(data, "no decorator") {
-				return errors.New("can’t be decorated")
+				return errCannotDecorate
 			}
 
 			if !strings.HasPrefix(data, "decorated: ") {
@@ -45,20 +48,19 @@ func MultiplexerFunc(
 	inputs []chan string,
 	output chan string,
 ) error {
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
-	wg.Add(len(inputs))
+	waitGroup.Add(len(inputs))
 
 	for _, input := range inputs {
-		go func(ch chan string) {
-			defer wg.Done()
+		go func(channel chan string) {
+			defer waitGroup.Done()
 
 			for {
 				select {
 				case <-ctx.Done():
 					return
-
-				case data, ok := <-ch:
+				case data, ok := <-channel:
 					if !ok {
 						return
 					}
@@ -77,7 +79,7 @@ func MultiplexerFunc(
 		}(input)
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
 
 	return nil
 }
@@ -88,7 +90,7 @@ func SeparatorFunc(
 	outputs []chan string,
 ) error {
 	if len(outputs) == 0 {
-		return errors.New("no output channels")
+		return errNoOutputChannels
 	}
 
 	index := 0
@@ -97,7 +99,6 @@ func SeparatorFunc(
 		select {
 		case <-ctx.Done():
 			return nil
-
 		case data, ok := <-input:
 			if !ok {
 				return nil
@@ -106,7 +107,6 @@ func SeparatorFunc(
 			select {
 			case outputs[index] <- data:
 				index = (index + 1) % len(outputs)
-
 			case <-ctx.Done():
 				return nil
 			}
