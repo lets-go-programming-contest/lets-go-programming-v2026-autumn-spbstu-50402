@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const (
 	decorText     = "decorated: "
 	decorStopMark = "no decorator"
+	multiStopMark = "no multiplexer"
 )
 
 var (
 	errCannotDecorate = errors.New("can’t be decorated")
 	errNoOutputs      = errors.New("separator has no outputs")
+	errNoInputs       = errors.New("multiplexer has no inputs")
 )
 
 func PrefixDecoratorFunc(
@@ -79,4 +83,44 @@ func SeparatorFunc(
 			}
 		}
 	}
+}
+
+func MultiplexerFunc(
+	ctx context.Context,
+	inputs []chan string,
+	output chan string,
+) error {
+	if len(inputs) == 0 {
+		return errNoInputs
+	}
+
+	group, groupCtx := errgroup.WithContext(ctx)
+
+	for _, ch := range inputs {
+		group.Go(func() error {
+			for {
+				select {
+				case <-groupCtx.Done():
+					return nil
+
+				case data, open := <-ch:
+					if !open {
+						return nil
+					}
+
+					if strings.Contains(data, multiStopMark) {
+						continue
+					}
+
+					select {
+					case output <- data:
+					case <-groupCtx.Done():
+						return nil
+					}
+				}
+			}
+		})
+	}
+
+	return group.Wait()
 }
