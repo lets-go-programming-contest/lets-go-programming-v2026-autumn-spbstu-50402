@@ -45,8 +45,21 @@ func (f *Factory) Run(ctx context.Context) error {
 	}
 
 	stop()
-
+	close(f.halt)
 	crew.Wait()
+	f.closeWires()
 
 	return outcome
+}
+
+func (f *Factory) closeWires() {
+	f.sendGuard.Lock()
+	defer f.sendGuard.Unlock()
+
+	f.guard.RLock()
+	defer f.guard.RUnlock()
+
+	for _, ch := range f.wires {
+		close(ch)
+	}
 }
