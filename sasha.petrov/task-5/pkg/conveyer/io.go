@@ -1,8 +1,8 @@
 package conveyer
 
 func (f *Factory) Send(input string, data string) error {
-	ch, ok := f.findWire(input)
-	if !ok {
+	wire, found := f.findWire(input)
+	if !found {
 		return errMissingWire
 	}
 
@@ -16,32 +16,32 @@ func (f *Factory) Send(input string, data string) error {
 	}
 
 	select {
-	case ch <- data:
+	case wire <- data:
 		return nil
 	case <-f.halt:
 		return errHalted
 	}
 }
 
-func (f *Factory) findWire(name string) (chan string, bool) {
-	f.guard.RLock()
-	defer f.guard.RUnlock()
-
-	ch, ok := f.wires[name]
-
-	return ch, ok
-}
-
 func (f *Factory) Recv(output string) (string, error) {
-	ch, ok := f.findWire(output)
-	if !ok {
+	wire, found := f.findWire(output)
+	if !found {
 		return "", errMissingWire
 	}
 
-	value, open := <-ch
+	value, open := <-wire
 	if !open {
 		return "undefined", nil
 	}
 
 	return value, nil
+}
+
+func (f *Factory) findWire(name string) (chan string, bool) {
+	f.guard.RLock()
+	defer f.guard.RUnlock()
+
+	wire, found := f.wires[name]
+
+	return wire, found
 }

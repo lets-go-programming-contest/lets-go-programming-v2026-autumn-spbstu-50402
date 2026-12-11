@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"golang.org/x/sync/errgroup"
@@ -15,7 +16,7 @@ const (
 )
 
 var (
-	errCannotDecorate = errors.New("can’t be decorated")
+	errCannotDecorate = errors.New("can't be decorated")
 	errNoOutputs      = errors.New("separator has no outputs")
 	errNoInputs       = errors.New("multiplexer has no inputs")
 )
@@ -96,14 +97,14 @@ func MultiplexerFunc(
 
 	group, groupCtx := errgroup.WithContext(ctx)
 
-	for _, ch := range inputs {
+	for _, inputWire := range inputs {
 		group.Go(func() error {
 			for {
 				select {
 				case <-groupCtx.Done():
 					return nil
 
-				case data, open := <-ch:
+				case data, open := <-inputWire:
 					if !open {
 						return nil
 					}
@@ -122,5 +123,9 @@ func MultiplexerFunc(
 		})
 	}
 
-	return group.Wait()
+	if err := group.Wait(); err != nil {
+		return fmt.Errorf("multiplexer: %w", err)
+	}
+
+	return nil
 }

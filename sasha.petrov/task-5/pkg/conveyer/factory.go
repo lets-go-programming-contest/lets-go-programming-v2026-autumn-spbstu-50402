@@ -29,9 +29,11 @@ func New(size int) *Factory {
 		size = 0
 	}
 
-	return &Factory{
-		capacity: size,
-		wires:    make(map[string]chan string),
-		halt:     make(chan struct{}),
-	}
+	pipe := new(Factory)
+
+	pipe.capacity = size
+	pipe.wires = make(map[string]chan string)
+	pipe.halt = make(chan struct{})
+
+	return pipe
 }
