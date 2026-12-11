@@ -9,6 +9,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	nameColumn  = "name"
+	firstUser   = "Alice"
+	secondUser  = "Bob"
+	queryErrMsg = "db query"
+	scanErrMsg  = "rows scanning"
+	rowsErrMsg  = "rows error"
+)
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 
@@ -36,41 +45,49 @@ func TestGetNames(t *testing.T) {
 		{
 			name: "returns names",
 			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{"Alice", "Bob"}))
+				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
 			},
-			expected: []string{"Alice", "Bob"},
+			expected:     []string{firstUser, secondUser},
+			expectedErr:  nil,
+			errSubstring: "",
 		},
 		{
 			name: "returns empty result",
 			setupMock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(query).WillReturnRows(mockNameRows(nil))
 			},
-			expected: nil,
+			expected:     nil,
+			expectedErr:  nil,
+			errSubstring: "",
 		},
 		{
 			name: "query error",
 			setupMock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(query).WillReturnError(sql.ErrConnDone)
 			},
+			expected:     nil,
 			expectedErr:  sql.ErrConnDone,
-			errSubstring: "db query",
+			errSubstring: queryErrMsg,
 		},
 		{
 			name: "scan error",
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
 				mock.ExpectQuery(query).WillReturnRows(rows)
 			},
-			errSubstring: "rows scanning",
+			expected:     nil,
+			expectedErr:  nil,
+			errSubstring: scanErrMsg,
 		},
 		{
-			name: "rows error",
+			name: rowsErrMsg,
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := mockNameRows([]string{"Alice", "Bob"}).RowError(1, sql.ErrTxDone)
+				rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
 				mock.ExpectQuery(query).WillReturnRows(rows)
 			},
+			expected:     nil,
 			expectedErr:  sql.ErrTxDone,
-			errSubstring: "rows error",
+			errSubstring: rowsErrMsg,
 		},
 	}
 
@@ -109,41 +126,49 @@ func TestGetUniqueNames(t *testing.T) {
 		{
 			name: "returns unique names",
 			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{"Alice", "Bob"}))
+				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
 			},
-			expected: []string{"Alice", "Bob"},
+			expected:     []string{firstUser, secondUser},
+			expectedErr:  nil,
+			errSubstring: "",
 		},
 		{
 			name: "returns empty result",
 			setupMock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(query).WillReturnRows(mockNameRows(nil))
 			},
-			expected: nil,
+			expected:     nil,
+			expectedErr:  nil,
+			errSubstring: "",
 		},
 		{
 			name: "query error",
 			setupMock: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(query).WillReturnError(sql.ErrConnDone)
 			},
+			expected:     nil,
 			expectedErr:  sql.ErrConnDone,
-			errSubstring: "db query",
+			errSubstring: queryErrMsg,
 		},
 		{
 			name: "scan error",
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
 				mock.ExpectQuery(query).WillReturnRows(rows)
 			},
-			errSubstring: "rows scanning",
+			expected:     nil,
+			expectedErr:  nil,
+			errSubstring: scanErrMsg,
 		},
 		{
-			name: "rows error",
+			name: rowsErrMsg,
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := mockNameRows([]string{"Alice", "Bob"}).RowError(1, sql.ErrTxDone)
+				rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
 				mock.ExpectQuery(query).WillReturnRows(rows)
 			},
+			expected:     nil,
 			expectedErr:  sql.ErrTxDone,
-			errSubstring: "rows error",
+			errSubstring: rowsErrMsg,
 		},
 	}
 
@@ -168,7 +193,7 @@ func TestGetUniqueNames(t *testing.T) {
 }
 
 func mockNameRows(names []string) *sqlmock.Rows {
-	rows := sqlmock.NewRows([]string{"name"})
+	rows := sqlmock.NewRows([]string{nameColumn})
 
 	for _, name := range names {
 		rows.AddRow(name)
