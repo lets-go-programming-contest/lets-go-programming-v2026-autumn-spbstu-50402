@@ -2,7 +2,11 @@
 
 package conveyer
 
-import "context"
+import (
+	"context"
+	"errors"
+	"sync"
+)
 
 type Handler interface {
 	Process(ctx context.Context) error
@@ -12,6 +16,9 @@ type Conveyer struct {
 	size     int
 	channels map[string]chan string
 	handlers []Handler
+
+	mutex sync.RWMutex
+	done  chan struct{}
 }
 
 func New(size int) *Conveyer {
@@ -19,6 +26,7 @@ func New(size int) *Conveyer {
 		size:     size,
 		channels: make(map[string]chan string),
 		handlers: make([]Handler, 0),
+		done:     make(chan struct{}),
 	}
 }
 
@@ -95,9 +103,41 @@ func (c *Conveyer) Run(ctx context.Context) error {
 }
 
 func (c *Conveyer) Send(input string, data string) error {
-	return nil // TODO
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+
+	ch, ok := c.channels[input]
+
+	if !ok {
+		return errors.New("chan not found")
+	}
+
+	select {
+	case <-c.done:
+		return errors.New("conveyer stopped")
+	default:
+	}
+
+	select {
+	case ch <- data:
+		return nil
+	case <-c.done:
+		return errors.New("conveyer stopped")
+	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	return "", nil // TODO
+	ch, ok := c.channels[output]
+
+	if !ok {
+		return "", errors.New("chan not found")
+	}
+
+	data, ok := <-ch
+
+	if !ok {
+		return "undefined", nil
+	}
+
+	return data, nil
 }
