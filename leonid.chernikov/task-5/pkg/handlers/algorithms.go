@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	errCannotDecorate   = errors.New("can’t be decorated")
+	errCannotDecorate   = errors.New("can't be decorated")
 	errNoOutputChannels = errors.New("no output channels")
 )
 
