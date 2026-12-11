@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/xml"
 	"flag"
 	"fmt"
@@ -25,6 +26,11 @@ type currency struct {
 	CharCode string  `json:"char_code"`
 	Value    float64 `json:"value"`
 }
+
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
 
 func readCurrencies(path string) ([]currency, error) {
 	data, err := os.ReadFile(filepath.Clean(path))
@@ -77,8 +83,25 @@ func convert(path string) error {
 		return fmt.Errorf("decode config: %w", err)
 	}
 
-	_, err = readCurrencies(cfg.Input)
-	return err
+	rates, err := readCurrencies(cfg.Input)
+	if err != nil {
+		return err
+	}
+
+	output, err := json.MarshalIndent(rates, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode rates: %w", err)
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cfg.Output), dirMode); err != nil {
+		return fmt.Errorf("create output directory: %w", err)
+	}
+
+	if err := os.WriteFile(cfg.Output, output, fileMode); err != nil {
+		return fmt.Errorf("write output: %w", err)
+	}
+
+	return nil
 }
 
 func main() {
