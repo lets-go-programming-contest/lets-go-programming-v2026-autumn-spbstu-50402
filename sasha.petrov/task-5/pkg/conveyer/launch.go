@@ -7,10 +7,13 @@ import (
 
 func (f *Factory) Run(ctx context.Context) error {
 	f.guard.Lock()
+
 	if f.launched {
 		f.guard.Unlock()
+
 		return errAlreadyLaunched
 	}
+
 	f.launched = true
 	workers := append([]func(context.Context) error(nil), f.workers...)
 	f.guard.Unlock()
@@ -21,10 +24,12 @@ func (f *Factory) Run(ctx context.Context) error {
 	failures := make(chan error, 1)
 
 	var crew sync.WaitGroup
+
 	crew.Add(len(workers))
 
-	for i := range workers {
-		worker := workers[i]
+	for index := range workers {
+		worker := workers[index]
+
 		go func() {
 			defer crew.Done()
 
@@ -59,7 +64,7 @@ func (f *Factory) closeWires() {
 	f.guard.RLock()
 	defer f.guard.RUnlock()
 
-	for _, ch := range f.wires {
-		close(ch)
+	for _, wire := range f.wires {
+		close(wire)
 	}
 }
