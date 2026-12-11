@@ -96,10 +96,50 @@ func (c *Conveyer) RegisterSeparator(
 	c.handlers = append(c.handlers, separator)
 }
 
-//---
-
+// Run - main logic
 func (c *Conveyer) Run(ctx context.Context) error {
-	return nil // TODO
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var wg sync.WaitGroup
+
+	errChan := make(chan error, len(c.handlers))
+
+	wg.Add(len(c.handlers))
+
+	for _, handler := range c.handlers {
+		go func(h Handler) {
+			defer wg.Done()
+
+			err := h.Process(ctx)
+
+			if err != nil {
+				errChan <- err
+			}
+		}(handler)
+	}
+
+	var result error
+
+	select {
+	case result = <-errChan:
+	case <-ctx.Done():
+	}
+
+	cancel()
+	close(c.done)
+
+	wg.Wait()
+
+	c.mutex.Lock()
+
+	for _, ch := range c.channels {
+		close(ch)
+	}
+
+	c.mutex.Unlock()
+
+	return result
 }
 
 func (c *Conveyer) Send(input string, data string) error {
