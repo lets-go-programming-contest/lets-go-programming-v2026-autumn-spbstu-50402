@@ -1,5 +1,4 @@
-//основные структуры и методы конвейера
-
+// основные структуры и методы конвейера
 package conveyer
 
 import (
@@ -112,7 +111,6 @@ func (c *Conveyer) Run(ctx context.Context) error {
 			defer wg.Done()
 
 			err := h.Process(ctx)
-
 			if err != nil {
 				errChan <- err
 			}

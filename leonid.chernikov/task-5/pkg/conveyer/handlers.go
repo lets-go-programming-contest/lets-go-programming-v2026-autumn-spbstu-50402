@@ -1,5 +1,4 @@
-//логика обработчиков
-
+// логика обработчиков
 package conveyer
 
 import "context"
