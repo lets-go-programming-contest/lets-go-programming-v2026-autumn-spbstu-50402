@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -57,6 +58,10 @@ func readCurrencies(path string) ([]currency, error) {
 
 		result = append(result, currency{NumCode: entry.NumCode, CharCode: entry.CharCode, Value: value})
 	}
+
+	sort.SliceStable(result, func(i, j int) bool {
+		return result[i].Value > result[j].Value
+	})
 
 	return result, nil
 }
