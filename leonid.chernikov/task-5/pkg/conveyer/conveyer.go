@@ -23,7 +23,14 @@ func New(size int) *Conveyer {
 }
 
 func (c *Conveyer) getOrCreateChannel(name string) chan string {
-	return nil // TODO
+	ch, ok := c.channels[name]
+
+	if !ok {
+		ch = make(chan string, c.size)
+		c.channels[name] = ch
+	}
+
+	return ch
 }
 
 // ---
@@ -32,7 +39,13 @@ func (c *Conveyer) RegisterDecorator(
 	input string,
 	output string,
 ) {
-	// TODO
+	decorator := &Decorator{
+		input:  c.getOrCreateChannel(input),
+		output: c.getOrCreateChannel(output),
+		fn:     fn,
+	}
+
+	c.handlers = append(c.handlers, decorator)
 }
 
 func (c *Conveyer) RegisterMultiplexer(
@@ -40,7 +53,19 @@ func (c *Conveyer) RegisterMultiplexer(
 	inputs []string,
 	output string,
 ) {
-	// TODO
+	inputChannels := make([]chan string, len(inputs))
+
+	for i, name := range inputs {
+		inputChannels[i] = c.getOrCreateChannel(name)
+	}
+
+	multiplexer := &Multiplexer{
+		inputs: inputChannels,
+		output: c.getOrCreateChannel(output),
+		fn:     fn,
+	}
+
+	c.handlers = append(c.handlers, multiplexer)
 }
 
 func (c *Conveyer) RegisterSeparator(
@@ -48,7 +73,19 @@ func (c *Conveyer) RegisterSeparator(
 	input string,
 	outputs []string,
 ) {
-	// TODO
+	outputChannels := make([]chan string, len(outputs))
+
+	for i, name := range outputs {
+		outputChannels[i] = c.getOrCreateChannel(name)
+	}
+
+	separator := &Separator{
+		input:   c.getOrCreateChannel(input),
+		outputs: outputChannels,
+		fn:      fn,
+	}
+
+	c.handlers = append(c.handlers, separator)
 }
 
 //---
