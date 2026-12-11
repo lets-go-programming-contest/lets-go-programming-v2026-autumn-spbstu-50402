@@ -164,13 +164,13 @@ func (c *Conveyer) Send(input string, data string) error {
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	channel, ok := c.channels[output]
-	if !ok {
+	channel, exists := c.channels[output]
+	if !exists {
 		return "", errChanNotFound
 	}
 
-	data, ok := <-channel
-	if !ok {
+	data, received := <-channel
+	if !received {
 		return "undefined", nil
 	}
 
