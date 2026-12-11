@@ -30,15 +30,18 @@ func TestGetAddresses(t *testing.T) {
 		expectedErr error
 	}{
 		{
-			name:  "returns addresses",
-			addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
+			name:        "returns addresses",
+			addrs:       []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
+			expectedErr: nil,
 		},
 		{
-			name:  "returns empty slice",
-			addrs: []string{},
+			name:        "returns empty slice",
+			addrs:       []string{},
+			expectedErr: nil,
 		},
 		{
 			name:        "interfaces error",
+			addrs:       nil,
 			expectedErr: net.ErrClosed,
 		},
 	}
@@ -79,15 +82,18 @@ func TestGetNames(t *testing.T) {
 		expectedErr error
 	}{
 		{
-			name:  "returns names",
-			names: []string{"wlan0", "wlan1"},
+			name:        "returns names",
+			names:       []string{"wlan0", "wlan1"},
+			expectedErr: nil,
 		},
 		{
-			name:  "returns empty slice",
-			names: []string{},
+			name:        "returns empty slice",
+			names:       []string{},
+			expectedErr: nil,
 		},
 		{
 			name:        "interfaces error",
+			names:       nil,
 			expectedErr: net.ErrClosed,
 		},
 	}
@@ -144,12 +150,13 @@ func mockInterfacesByNames(names []string) []*wifi.Interface {
 
 	for idx, name := range names {
 		interfaces = append(interfaces, &wifi.Interface{
-			Index:     idx + 1,
-			Name:      name,
-			PHY:       1,
-			Device:    1,
-			Type:      wifi.InterfaceTypeStation,
-			Frequency: 0,
+			Index:        idx + 1,
+			Name:         name,
+			HardwareAddr: nil,
+			PHY:          1,
+			Device:       1,
+			Type:         wifi.InterfaceTypeStation,
+			Frequency:    0,
 		})
 	}
 
