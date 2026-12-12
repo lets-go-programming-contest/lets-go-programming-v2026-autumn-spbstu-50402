@@ -1,19 +1,31 @@
 package conveyer
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
+
+	"golang.org/x/sync/errgroup"
 )
 
 const undefinedData = "undefined"
 
 var ErrChanNotFound = errors.New("chan not found")
 
+type (
+	Decorator   func(ctx context.Context, input chan string, output chan string) error
+	Multiplexer func(ctx context.Context, inputs []chan string, output chan string) error
+	Separator   func(ctx context.Context, input chan string, outputs []chan string) error
+)
+
+type stage func(ctx context.Context) error
+
 type Conveyer struct {
 	size     int
 	mu       sync.RWMutex
 	channels map[string]chan string
+	stages   []stage
 }
 
 func New(size int) *Conveyer {
@@ -21,7 +33,53 @@ func New(size int) *Conveyer {
 		size:     size,
 		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
+		stages:   nil,
 	}
+}
+
+func (c *Conveyer) RegisterDecorator(decorator Decorator, input string, output string) {
+	inputChan := c.obtain(input)
+	outputChan := c.obtain(output)
+
+	c.addStage(func(ctx context.Context) error {
+		return decorator(ctx, inputChan, outputChan)
+	})
+}
+
+func (c *Conveyer) RegisterMultiplexer(multiplexer Multiplexer, inputs []string, output string) {
+	inputChans := c.obtainAll(inputs)
+	outputChan := c.obtain(output)
+
+	c.addStage(func(ctx context.Context) error {
+		return multiplexer(ctx, inputChans, outputChan)
+	})
+}
+
+func (c *Conveyer) RegisterSeparator(separator Separator, input string, outputs []string) {
+	inputChan := c.obtain(input)
+	outputChans := c.obtainAll(outputs)
+
+	c.addStage(func(ctx context.Context) error {
+		return separator(ctx, inputChan, outputChans)
+	})
+}
+
+func (c *Conveyer) Run(ctx context.Context) error {
+	defer c.closeChannels()
+
+	group, groupCtx := errgroup.WithContext(ctx)
+
+	for _, run := range c.registeredStages() {
+		group.Go(func() error {
+			return run(groupCtx)
+		})
+	}
+
+	if err := group.Wait(); err != nil {
+		return fmt.Errorf("run conveyer: %w", err)
+	}
+
+	return nil
 }
 
 func (c *Conveyer) Send(input string, data string) error {
@@ -59,4 +117,51 @@ func (c *Conveyer) find(name string) (chan string, error) {
 	}
 
 	return channel, nil
+}
+
+func (c *Conveyer) obtain(name string) chan string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if channel, ok := c.channels[name]; ok {
+		return channel
+	}
+
+	channel := make(chan string, c.size)
+	c.channels[name] = channel
+
+	return channel
+}
+
+func (c *Conveyer) obtainAll(names []string) []chan string {
+	channels := make([]chan string, 0, len(names))
+
+	for _, name := range names {
+		channels = append(channels, c.obtain(name))
+	}
+
+	return channels
+}
+
+func (c *Conveyer) addStage(run stage) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.stages = append(c.stages, run)
+}
+
+func (c *Conveyer) registeredStages() []stage {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.stages
+}
+
+func (c *Conveyer) closeChannels() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, channel := range c.channels {
+		close(channel)
+	}
 }
