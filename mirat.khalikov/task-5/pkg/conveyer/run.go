@@ -8,6 +8,7 @@ import (
 func (c *Conveyer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	errCh := make(chan error, len(c.handlers))
+
 	var waitGroup sync.WaitGroup
 
 	for _, handler := range c.handlers {
