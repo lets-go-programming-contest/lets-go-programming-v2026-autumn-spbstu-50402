@@ -29,6 +29,8 @@ type Conveyer interface {
 
 var ErrChanNotFound = errors.New("chan not found")
 
+const defaultOutputBufferSize = 100
+
 type decorator struct {
 	fn     func(context.Context, chan string, chan string) error
 	input  string
@@ -48,7 +50,7 @@ type separator struct {
 }
 
 type conveyer struct {
-	mu sync.RWMutex
+	mu   sync.RWMutex
 	size int
 
 	chans   map[string]chan string
@@ -61,58 +63,85 @@ type conveyer struct {
 	done    chan struct{}
 	errChan chan error
 	wg      sync.WaitGroup
-	ctx context.Context
+	ctx     context.Context
 }
 
 func New(size int) Conveyer {
 	return &conveyer{
-		size:    size,
-		chans:   make(map[string]chan string),
-		outputs: make(map[string]chan string),
-		done:    make(chan struct{}),
-		errChan: make(chan error, 1),
-		ctx:     context.Background(),
+		mu:           sync.RWMutex{},
+		size:         size,
+		chans:        make(map[string]chan string),
+		outputs:      make(map[string]chan string),
+		decorators:   nil,
+		multiplexers: nil,
+		separators:   nil,
+		done:         make(chan struct{}),
+		errChan:      make(chan error, 1),
+		wg:           sync.WaitGroup{},
+		ctx:          context.Background(),
 	}
 }
 
-func (c *conveyer) getChan(id string, size int) chan string {
-	if ch, ok := c.chans[id]; ok {
-		return ch
+func (c *conveyer) getChan(id string, size int) {
+	if _, exists := c.chans[id]; exists {
+		return
 	}
-	ch := make(chan string, size)
-	c.chans[id] = ch
-	return ch
+
+	c.chans[id] = make(chan string, size)
 }
 
-func (c *conveyer) RegisterDecorator(fn func(ctx context.Context, input chan string, output chan string) error, input string, output string) {
+func (c *conveyer) RegisterDecorator(
+	fn func(ctx context.Context, input chan string, output chan string) error,
+	input string,
+	output string,
+) {
 	c.mu.Lock()
 	c.getChan(input, c.size)
 	c.getChan(output, c.size)
+
 	c.decorators = append(c.decorators, decorator{fn: fn, input: input, output: output})
 	c.mu.Unlock()
 }
 
-func (c *conveyer) RegisterMultiplexer(fn func(ctx context.Context, inputs []chan string, output chan string) error, inputs []string, output string) {
+func (c *conveyer) RegisterMultiplexer(
+	fn func(ctx context.Context, inputs []chan string, output chan string) error,
+	inputs []string,
+	output string,
+) {
 	c.mu.Lock()
+
 	for _, in := range inputs {
 		c.getChan(in, c.size)
 	}
+
 	c.getChan(output, c.size)
+
 	c.multiplexers = append(c.multiplexers, multiplexer{fn: fn, inputs: inputs, output: output})
+
 	c.mu.Unlock()
 }
 
-func (c *conveyer) RegisterSeparator(fn func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string) {
+func (c *conveyer) RegisterSeparator(
+	fn func(ctx context.Context, input chan string, outputs []chan string) error,
+	input string,
+	outputs []string,
+) {
 	c.mu.Lock()
 	c.getChan(input, c.size)
+
 	for _, out := range outputs {
 		c.getChan(out, c.size)
 	}
+
 	c.separators = append(c.separators, separator{fn: fn, input: input, outputs: outputs})
 	c.mu.Unlock()
 }
 
-func (c *conveyer) runDecorator(ctx context.Context, cancel context.CancelFunc, d decorator) {
+func (c *conveyer) runDecorator(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	d decorator,
+) {
 	err := d.fn(ctx, c.chans[d.input], c.chans[d.output])
 	if err != nil {
 		select {
@@ -121,14 +150,20 @@ func (c *conveyer) runDecorator(ctx context.Context, cancel context.CancelFunc, 
 		default:
 		}
 	}
+
 	c.wg.Done()
 }
 
-func (c *conveyer) runMultiplexer(ctx context.Context, cancel context.CancelFunc, m multiplexer) {
+func (c *conveyer) runMultiplexer(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	m multiplexer,
+) {
 	inputs := make([]chan string, len(m.inputs))
 	for i, id := range m.inputs {
 		inputs[i] = c.chans[id]
 	}
+
 	err := m.fn(ctx, inputs, c.chans[m.output])
 	if err != nil {
 		select {
@@ -137,14 +172,20 @@ func (c *conveyer) runMultiplexer(ctx context.Context, cancel context.CancelFunc
 		default:
 		}
 	}
+
 	c.wg.Done()
 }
 
-func (c *conveyer) runSeparator(ctx context.Context, cancel context.CancelFunc, s separator) {
+func (c *conveyer) runSeparator(
+	ctx context.Context,
+	cancel context.CancelFunc,
+	s separator,
+) {
 	outputs := make([]chan string, len(s.outputs))
 	for i, id := range s.outputs {
 		outputs[i] = c.chans[id]
 	}
+
 	err := s.fn(ctx, c.chans[s.input], outputs)
 	if err != nil {
 		select {
@@ -153,6 +194,7 @@ func (c *conveyer) runSeparator(ctx context.Context, cancel context.CancelFunc, 
 		default:
 		}
 	}
+
 	c.wg.Done()
 }
 
@@ -164,21 +206,29 @@ func (c *conveyer) Run(ctx context.Context) error {
 	c.mu.Unlock()
 
 	c.mu.RLock()
+
 	for _, d := range c.decorators {
 		c.wg.Add(1)
+
 		go c.runDecorator(runCtx, cancel, d)
 	}
+
 	for _, m := range c.multiplexers {
 		c.wg.Add(1)
+
 		go c.runMultiplexer(runCtx, cancel, m)
 	}
+
 	for _, s := range c.separators {
 		c.wg.Add(1)
+
 		go c.runSeparator(runCtx, cancel, s)
 	}
+
 	c.mu.RUnlock()
 
 	var err error
+
 	select {
 	case err = <-c.errChan:
 		cancel()
@@ -201,43 +251,48 @@ func (c *conveyer) Run(ctx context.Context) error {
 
 func (c *conveyer) Send(input string, data string) error {
 	c.mu.RLock()
-	ch, ok := c.chans[input]
+	inputChan, exists := c.chans[input]
 	c.mu.RUnlock()
 
-	if !ok {
+	if !exists {
 		return ErrChanNotFound
 	}
 
-	ch <- data
+	inputChan <- data
+
 	return nil
 }
 
 func forwardChan(src chan string, dst chan string) {
-	for v := range src {
-		dst <- v
+	for val := range src {
+		dst <- val
 	}
+
 	close(dst)
 }
 
 func (c *conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
-	ch, ok := c.chans[output]
-	if !ok {
+	outputChan, exists := c.chans[output]
+	if !exists {
 		c.mu.Unlock()
+
 		return "", ErrChanNotFound
 	}
 
-	outCh, ok := c.outputs[output]
-	if !ok {
-		outCh = make(chan string, 100)
-		c.outputs[output] = outCh
-		go forwardChan(ch, outCh)
+	outChan, outExists := c.outputs[output]
+	if !outExists {
+		outChan = make(chan string, defaultOutputBufferSize)
+		c.outputs[output] = outChan
+
+		go forwardChan(outputChan, outChan)
 	}
 	c.mu.Unlock()
 
-	val, ok := <-outCh
+	val, ok := <-outChan
 	if !ok {
 		return "undefined", nil
 	}
+
 	return val, nil
 }

@@ -17,6 +17,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	}
 
 	counter := 0
+
 	for {
 		select {
 		case <-ctx.Done():

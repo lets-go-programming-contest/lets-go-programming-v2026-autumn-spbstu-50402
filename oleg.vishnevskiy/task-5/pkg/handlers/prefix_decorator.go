@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+var ErrCannotBeDecorated = errors.New("can't be decorated")
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
 		select {
@@ -17,7 +19,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if strings.Contains(data, "no decorator") {
-				return errors.New("can't be decorated")
+				return ErrCannotBeDecorated
 			}
 
 			if !strings.HasPrefix(data, "decorated: ") {
