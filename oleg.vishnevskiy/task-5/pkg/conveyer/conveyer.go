@@ -28,6 +28,8 @@ type Conveyer interface {
 	Recv(output string) (string, error)
 }
 
+var ErrChanNotFound = errors.New("chan not found")
+
 type decorator struct {
 	fn     func(context.Context, chan string, chan string) error
 	input  string
@@ -59,4 +61,181 @@ type conveyer struct {
 	done    chan struct{}
 	errChan chan error
 	wg      sync.WaitGroup
+}
+
+func New(size int) Conveyer {
+	return &conveyer{
+		chans:   make(map[string]chan string),
+		outputs: make(map[string]chan string),
+		done:    make(chan struct{}),
+		errChan: make(chan error, 1),
+	}
+}
+
+func (c *conveyer) getChan(id string, size int) chan string {
+	if ch, ok := c.chans[id]; ok {
+		return ch
+	}
+	ch := make(chan string, size)
+	c.chans[id] = ch
+	return ch
+}
+
+func (c *conveyer) RegisterDecorator(
+	fn func(ctx context.Context, input chan string, output chan string) error,
+	input string,
+	output string,
+) {
+	c.mu.Lock()
+	c.getChan(input, 0)
+	c.getChan(output, 0)
+	c.decorators = append(c.decorators, decorator{fn: fn, input: input, output: output})
+	c.mu.Unlock()
+}
+
+func (c *conveyer) RegisterMultiplexer(fn func(ctx context.Context, inputs []chan string, output chan string) error, inputs []string, output string) {
+	c.mu.Lock()
+	for _, in := range inputs {
+		c.getChan(in, 0)
+	}
+	c.getChan(output, 0)
+	c.multiplexers = append(c.multiplexers, multiplexer{fn: fn, inputs: inputs, output: output})
+	c.mu.Unlock()
+}
+
+func (c *conveyer) RegisterSeparator(fn func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string) {
+	c.mu.Lock()
+	c.getChan(input, 0)
+	for _, out := range outputs {
+		c.getChan(out, 0)
+	}
+	c.separators = append(c.separators, separator{fn: fn, input: input, outputs: outputs})
+	c.mu.Unlock()
+}
+
+func (c *conveyer) runDecorator(ctx context.Context, cancel context.CancelFunc, d decorator) {
+	err := d.fn(ctx, c.chans[d.input], c.chans[d.output])
+	if err != nil {
+		select {
+		case c.errChan <- err:
+			cancel()
+		default:
+		}
+	}
+	c.wg.Done()
+}
+
+func (c *conveyer) runMultiplexer(ctx context.Context, cancel context.CancelFunc, m multiplexer) {
+	inputs := make([]chan string, len(m.inputs))
+	for i, id := range m.inputs {
+		inputs[i] = c.chans[id]
+	}
+	err := m.fn(ctx, inputs, c.chans[m.output])
+	if err != nil {
+		select {
+		case c.errChan <- err:
+			cancel()
+		default:
+		}
+	}
+	c.wg.Done()
+}
+
+func (c *conveyer) runSeparator(ctx context.Context, cancel context.CancelFunc, s separator) {
+	outputs := make([]chan string, len(s.outputs))
+	for i, id := range s.outputs {
+		outputs[i] = c.chans[id]
+	}
+	err := s.fn(ctx, c.chans[s.input], outputs)
+	if err != nil {
+		select {
+		case c.errChan <- err:
+			cancel()
+		default:
+		}
+	}
+	c.wg.Done()
+}
+
+func (c *conveyer) Run(ctx context.Context) error {
+	c.mu.RLock()
+
+	runCtx, cancel := context.WithCancel(ctx)
+
+	for _, d := range c.decorators {
+		c.wg.Add(1)
+		go c.runDecorator(runCtx, cancel, d)
+	}
+
+	for _, m := range c.multiplexers {
+		c.wg.Add(1)
+		go c.runMultiplexer(runCtx, cancel, m)
+	}
+
+	for _, s := range c.separators {
+		c.wg.Add(1)
+		go c.runSeparator(runCtx, cancel, s)
+	}
+
+	c.mu.RUnlock()
+
+	err := <-c.errChan
+	if err == nil {
+		<-runCtx.Done()
+	}
+	c.wg.Wait()
+
+	for _, ch := range c.chans {
+		close(ch)
+	}
+	for _, ch := range c.outputs {
+		close(ch)
+	}
+
+	cancel()
+
+	return err
+}
+
+func (c *conveyer) Send(input string, data string) error {
+	c.mu.RLock()
+	ch, ok := c.chans[input]
+	c.mu.RUnlock()
+
+	if !ok {
+		return ErrChanNotFound
+	}
+
+	ch <- data
+	return nil
+}
+
+func forwardChan(src chan string, dst chan string) {
+	for v := range src {
+		dst <- v
+	}
+	close(dst)
+}
+
+func (c *conveyer) Recv(output string) (string, error) {
+	c.mu.Lock()
+	ch, ok := c.chans[output]
+	if !ok {
+		c.mu.Unlock()
+		return "", ErrChanNotFound
+	}
+
+	outCh, ok := c.outputs[output]
+	if !ok {
+		outCh = make(chan string, 100)
+		c.outputs[output] = outCh
+		go forwardChan(ch, outCh)
+	}
+	c.mu.Unlock()
+
+	val, ok := <-outCh
+	if !ok {
+		return "undefined", nil
+	}
+	return val, nil
 }
