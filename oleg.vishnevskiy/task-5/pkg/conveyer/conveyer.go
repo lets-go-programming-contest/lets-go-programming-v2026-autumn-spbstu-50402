@@ -165,23 +165,22 @@ func (c *conveyer) Run(ctx context.Context) error {
 		c.wg.Add(1)
 		go c.runDecorator(runCtx, cancel, d)
 	}
-
 	for _, m := range c.multiplexers {
 		c.wg.Add(1)
 		go c.runMultiplexer(runCtx, cancel, m)
 	}
-
 	for _, s := range c.separators {
 		c.wg.Add(1)
 		go c.runSeparator(runCtx, cancel, s)
 	}
 
-	c.mu.RUnlock()
+	c.mu.RUnlock() 
 
 	err := <-c.errChan
 	if err == nil {
 		<-runCtx.Done()
 	}
+
 	c.wg.Wait()
 
 	for _, ch := range c.chans {
@@ -209,15 +208,28 @@ func (c *conveyer) Send(input string, data string) error {
 	return nil
 }
 
-func forwardChan(src chan string, dst chan string) {
-	for v := range src {
-		dst <- v
+func forwardChan(ctx context.Context, src chan string, dst chan string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case v, ok := <-src:
+			if !ok {
+				close(dst)
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case dst <- v:
+			}
+		}
 	}
-	close(dst)
 }
 
 func (c *conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
+
 	ch, ok := c.chans[output]
 	if !ok {
 		c.mu.Unlock()
@@ -228,7 +240,13 @@ func (c *conveyer) Recv(output string) (string, error) {
 	if !ok {
 		outCh = make(chan string, 100)
 		c.outputs[output] = outCh
-		go forwardChan(ch, outCh)
+		
+		ctx := c.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+
+		go forwardChan(ctx, ch, outCh)
 	}
 	c.mu.Unlock()
 
