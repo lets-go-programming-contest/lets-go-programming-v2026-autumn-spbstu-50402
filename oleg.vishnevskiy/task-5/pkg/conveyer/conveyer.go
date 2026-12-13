@@ -49,6 +49,7 @@ type separator struct {
 
 type conveyer struct {
 	mu sync.RWMutex
+	size int
 
 	chans   map[string]chan string
 	outputs map[string]chan string
@@ -65,6 +66,7 @@ type conveyer struct {
 
 func New(size int) Conveyer {
 	return &conveyer{
+		size:    size,
 		chans:   make(map[string]chan string),
 		outputs: make(map[string]chan string),
 		done:    make(chan struct{}),
@@ -82,14 +84,10 @@ func (c *conveyer) getChan(id string, size int) chan string {
 	return ch
 }
 
-func (c *conveyer) RegisterDecorator(
-	fn func(ctx context.Context, input chan string, output chan string) error,
-	input string,
-	output string,
-) {
+func (c *conveyer) RegisterDecorator(fn func(ctx context.Context, input chan string, output chan string) error, input string, output string) {
 	c.mu.Lock()
-	c.getChan(input, 0)
-	c.getChan(output, 0)
+	c.getChan(input, c.size)
+	c.getChan(output, c.size)
 	c.decorators = append(c.decorators, decorator{fn: fn, input: input, output: output})
 	c.mu.Unlock()
 }
@@ -97,18 +95,18 @@ func (c *conveyer) RegisterDecorator(
 func (c *conveyer) RegisterMultiplexer(fn func(ctx context.Context, inputs []chan string, output chan string) error, inputs []string, output string) {
 	c.mu.Lock()
 	for _, in := range inputs {
-		c.getChan(in, 0)
+		c.getChan(in, c.size)
 	}
-	c.getChan(output, 0)
+	c.getChan(output, c.size)
 	c.multiplexers = append(c.multiplexers, multiplexer{fn: fn, inputs: inputs, output: output})
 	c.mu.Unlock()
 }
 
 func (c *conveyer) RegisterSeparator(fn func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string) {
 	c.mu.Lock()
-	c.getChan(input, 0)
+	c.getChan(input, c.size)
 	for _, out := range outputs {
-		c.getChan(out, 0)
+		c.getChan(out, c.size)
 	}
 	c.separators = append(c.separators, separator{fn: fn, input: input, outputs: outputs})
 	c.mu.Unlock()
@@ -214,28 +212,15 @@ func (c *conveyer) Send(input string, data string) error {
 	return nil
 }
 
-func forwardChan(ctx context.Context, src chan string, dst chan string) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case v, ok := <-src:
-			if !ok {
-				close(dst)
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case dst <- v:
-			}
-		}
+func forwardChan(src chan string, dst chan string) {
+	for v := range src {
+		dst <- v
 	}
+	close(dst)
 }
 
 func (c *conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
-
 	ch, ok := c.chans[output]
 	if !ok {
 		c.mu.Unlock()
@@ -246,13 +231,7 @@ func (c *conveyer) Recv(output string) (string, error) {
 	if !ok {
 		outCh = make(chan string, 100)
 		c.outputs[output] = outCh
-		
-		ctx := c.ctx
-		if ctx == nil {
-			ctx = context.Background()
-		}
-
-		go forwardChan(ctx, ch, outCh)
+		go forwardChan(ch, outCh)
 	}
 	c.mu.Unlock()
 
