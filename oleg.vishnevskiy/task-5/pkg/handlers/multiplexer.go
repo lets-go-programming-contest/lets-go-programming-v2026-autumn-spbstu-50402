@@ -8,42 +8,58 @@ import (
 
 const multiplexerBufferMultiplier = 10
 
-func multiplexerWorker(ctx context.Context, ch chan string, merged chan string, wg *sync.WaitGroup) {
+func multiplexerWorker(
+	ctx context.Context,
+	inputChan chan string,
+	mergedChan chan string,
+	waitGroup *sync.WaitGroup,
+) {
 	for {
 		select {
 		case <-ctx.Done():
-			wg.Done()
+			waitGroup.Done()
+
 			return
-		case v, ok := <-ch:
+		case value, ok := <-inputChan:
 			if !ok {
-				wg.Done()
+				waitGroup.Done()
+
 				return
 			}
+
 			select {
 			case <-ctx.Done():
-				wg.Done()
+				waitGroup.Done()
+
 				return
-			case merged <- v:
+			case mergedChan <- value:
 			}
 		}
 	}
 }
 
-func closeMerged(wg *sync.WaitGroup, merged chan string) {
-	wg.Wait()
-	close(merged)
+func closeMerged(waitGroup *sync.WaitGroup, mergedChan chan string) {
+	waitGroup.Wait()
+
+	close(mergedChan)
 }
 
-func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
+func MultiplexerFunc(
+	ctx context.Context,
+	inputs []chan string,
+	output chan string,
+) error {
 	merged := make(chan string, len(inputs)*multiplexerBufferMultiplier)
 
-	var wg sync.WaitGroup
-	for _, in := range inputs {
-		wg.Add(1)
-		go multiplexerWorker(ctx, in, merged, &wg)
+	var waitGroup sync.WaitGroup
+
+	for _, inputChan := range inputs {
+		waitGroup.Add(1)
+
+		go multiplexerWorker(ctx, inputChan, merged, &waitGroup)
 	}
 
-	go closeMerged(&wg, merged)
+	go closeMerged(&waitGroup, merged)
 
 	for {
 		select {
@@ -53,9 +69,11 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 			if !ok {
 				return nil
 			}
+
 			if strings.Contains(data, "no multiplexer") {
 				continue
 			}
+
 			select {
 			case <-ctx.Done():
 				return nil
