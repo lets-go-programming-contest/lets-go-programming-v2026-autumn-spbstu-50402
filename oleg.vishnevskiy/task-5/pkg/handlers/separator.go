@@ -2,7 +2,11 @@ package handlers
 
 import "context"
 
-func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
+func SeparatorFunc(
+	ctx context.Context,
+	input chan string,
+	outputs []chan string,
+) error {
 	if len(outputs) == 0 {
 		for {
 			select {
@@ -28,11 +32,13 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 			}
 
 			idx := counter % len(outputs)
+
 			select {
 			case <-ctx.Done():
 				return nil
 			case outputs[idx] <- data:
 			}
+
 			counter++
 		}
 	}
