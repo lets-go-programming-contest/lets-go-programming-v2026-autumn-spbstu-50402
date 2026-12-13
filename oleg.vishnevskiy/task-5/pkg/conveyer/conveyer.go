@@ -60,6 +60,7 @@ type conveyer struct {
 	done    chan struct{}
 	errChan chan error
 	wg      sync.WaitGroup
+	ctx context.Context
 }
 
 func New(size int) Conveyer {
@@ -68,6 +69,7 @@ func New(size int) Conveyer {
 		outputs: make(map[string]chan string),
 		done:    make(chan struct{}),
 		errChan: make(chan error, 1),
+		ctx:     context.Background(),
 	}
 }
 
@@ -157,10 +159,13 @@ func (c *conveyer) runSeparator(ctx context.Context, cancel context.CancelFunc, 
 }
 
 func (c *conveyer) Run(ctx context.Context) error {
-	c.mu.RLock()
-
 	runCtx, cancel := context.WithCancel(ctx)
 
+	c.mu.Lock()
+	c.ctx = runCtx
+	c.mu.Unlock()
+
+	c.mu.RLock()
 	for _, d := range c.decorators {
 		c.wg.Add(1)
 		go c.runDecorator(runCtx, cancel, d)
@@ -173,22 +178,23 @@ func (c *conveyer) Run(ctx context.Context) error {
 		c.wg.Add(1)
 		go c.runSeparator(runCtx, cancel, s)
 	}
+	c.mu.RUnlock()
 
-	c.mu.RUnlock() 
-
-	err := <-c.errChan
-	if err == nil {
-		<-runCtx.Done()
+	var err error
+	select {
+	case err = <-c.errChan:
+		cancel()
+	case <-runCtx.Done():
+		err = nil
 	}
 
 	c.wg.Wait()
 
+	c.mu.Lock()
 	for _, ch := range c.chans {
 		close(ch)
 	}
-	for _, ch := range c.outputs {
-		close(ch)
-	}
+	c.mu.Unlock()
 
 	cancel()
 
