@@ -28,6 +28,33 @@ func (c *Conveyer) RegisterDecorator(decorator Decorator, input string, output s
 	})
 }
 
+
+func (c *Conveyer) RegisterMultiplexer(multiplexer Multiplexer, inputs []string, output string) {
+	inputChannels := make([]chan string, 0, len(inputs))
+	outputChannel := c.getOrNew(output)
+
+	for _, nameInput := range inputs {
+		inputChannels = append(inputChannels, c.getOrNew(nameInput))
+	}
+
+	c.addHandler(func (ctx context.Context) error {
+		return multiplexer(ctx, inputChannels, outputChannel)
+	})
+}
+
+func (c *Conveyer) RegisterSeparator(seporator Seporator, input string, output []string) {
+	inputChannel := c.getOrNew(input)
+	outputChannels := make([]chan string, 0, len(outputs))
+
+	for _, nameOutput := range outputs {
+		outputChannels = append(outputChannels, c.getOrNew(nameOutput))
+	}
+
+	c.addHandler(func (ctx context.Context) error {
+		return seporator(ctx, inputChannel, outputChannels)
+	})
+}
+
 func (c *Conveyer) getOrNew(name string) chan string {
 	c.mtx.Lock()
 	defer c.mtx.Unlock()
