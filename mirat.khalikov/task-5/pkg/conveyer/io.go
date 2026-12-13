@@ -4,11 +4,14 @@ import "errors"
 
 const undefined = "undefined"
 
-var errChanNotFound = errors.New("chan not found")
+var (
+	errChanNotFound    = errors.New("chan not found")
+	errConveyerStopped = errors.New("conveyer stopped")
+)
 
 func (c *Conveyer) Send(input string, data string) error {
-	ch, ok := c.channels[input]
-	if !ok {
+	channel, found := c.channels[input]
+	if !found {
 		return errChanNotFound
 	}
 
@@ -17,27 +20,28 @@ func (c *Conveyer) Send(input string, data string) error {
 
 	select {
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	default:
 	}
 
 	select {
-	case ch <- data:
+	case channel <- data:
 		return nil
 	case <-c.done:
-		return errors.New("conveyer stopped")
+		return errConveyerStopped
 	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	ch, ok := c.channels[output]
-	if !ok {
+	channel, found := c.channels[output]
+	if !found {
 		return "", errChanNotFound
 	}
 
-	data, ok := <-ch
-	if !ok {
+	data, open := <-channel
+	if !open {
 		return undefined, nil
 	}
+
 	return data, nil
 }

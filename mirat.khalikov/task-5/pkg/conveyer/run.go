@@ -8,13 +8,15 @@ import (
 func (c *Conveyer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	errCh := make(chan error, len(c.handlers))
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
 	for _, handler := range c.handlers {
-		wg.Add(1)
-		go func(fn func(context.Context) error) {
-			defer wg.Done()
-			if err := fn(ctx); err != nil {
+		waitGroup.Add(1)
+
+		go func(handlerFunc func(context.Context) error) {
+			defer waitGroup.Done()
+
+			if err := handlerFunc(ctx); err != nil {
 				errCh <- err
 			}
 		}(handler)
@@ -28,12 +30,14 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 	cancel()
 	close(c.done)
-	wg.Wait()
+	waitGroup.Wait()
 
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
-	for _, ch := range c.channels {
-		close(ch)
+
+	for _, channel := range c.channels {
+		close(channel)
 	}
+
 	return err
 }

@@ -17,6 +17,8 @@ func New(size int) *Conveyer {
 	return &Conveyer{
 		size:     size,
 		channels: make(map[string]chan string),
+		handlers: nil,
 		done:     make(chan struct{}),
+		sendMu:   sync.RWMutex{},
 	}
 }
