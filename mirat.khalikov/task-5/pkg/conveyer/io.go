@@ -12,8 +12,21 @@ func (c *Conveyer) Send(input string, data string) error {
 		return errChanNotFound
 	}
 
-	ch <- data
-	return nil
+	c.sendMu.RLock()
+	defer c.sendMu.RUnlock()
+
+	select {
+	case <-c.done:
+		return errors.New("conveyer stopped")
+	default:
+	}
+
+	select {
+	case ch <- data:
+		return nil
+	case <-c.done:
+		return errors.New("conveyer stopped")
+	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
