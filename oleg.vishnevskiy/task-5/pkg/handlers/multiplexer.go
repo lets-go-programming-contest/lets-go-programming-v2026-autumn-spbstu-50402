@@ -6,6 +6,8 @@ import (
 	"sync"
 )
 
+const multiplexerBufferMultiplier = 10
+
 func multiplexerWorker(ctx context.Context, ch chan string, merged chan string, wg *sync.WaitGroup) {
 	for {
 		select {
@@ -33,7 +35,7 @@ func closeMerged(wg *sync.WaitGroup, merged chan string) {
 }
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
-	merged := make(chan string, len(inputs)*10)
+	merged := make(chan string, len(inputs)*multiplexerBufferMultiplier)
 
 	var wg sync.WaitGroup
 	for _, in := range inputs {
