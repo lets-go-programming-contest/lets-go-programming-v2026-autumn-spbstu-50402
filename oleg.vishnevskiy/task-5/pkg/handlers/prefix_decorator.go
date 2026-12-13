@@ -20,11 +20,13 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 				return errors.New("can't be decorated")
 			}
 
-			prefixed := "decorated: " + data
+			if !strings.HasPrefix(data, "decorated: ") {
+				data = "decorated: " + data
+			}
 			select {
 			case <-ctx.Done():
 				return nil
-			case output <- prefixed:
+			case output <- data:
 			}
 		}
 	}
