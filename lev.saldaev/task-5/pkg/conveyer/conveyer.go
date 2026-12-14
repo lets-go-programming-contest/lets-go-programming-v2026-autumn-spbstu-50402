@@ -130,49 +130,13 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	c.mu.Lock()
-	if c.running {
-		c.mu.Unlock()
-
-		return errAlreadyRunning
+	runners, chans, err := c.prepareRun()
+	if err != nil {
+		return err
 	}
-
-	c.running = true
-
-	runners := c.runnersLocked()
-
-	chans := make([]chan string, 0, len(c.chans))
-	for _, ch := range c.chans {
-		chans = append(chans, ch)
-	}
-	c.mu.Unlock()
 
 	errCh := make(chan error, len(runners))
-
-	var waitGroup sync.WaitGroup
-
-	for _, run := range runners {
-		waitGroup.Add(1)
-
-		go func(run func(context.Context) error) {
-			defer waitGroup.Done()
-			defer func() {
-				if recovered := recover(); recovered != nil {
-					select {
-					case errCh <- fmt.Errorf("%w: %v", errHandlerPanic, recovered):
-					default:
-					}
-				}
-			}()
-
-			if err := run(runCtx); err != nil {
-				select {
-				case errCh <- err:
-				default:
-				}
-			}
-		}(run)
-	}
+	waitGroup := startRunners(runCtx, runners, errCh)
 
 	done := make(chan struct{})
 	go func() {
@@ -180,25 +144,91 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		close(done)
 	}()
 
-	var runErr error
-
-	select {
-	case <-ctx.Done():
-	case err := <-errCh:
-		runErr = err
-	case <-done:
-	}
+	runErr := waitForStop(ctx, errCh, done)
 
 	cancel()
 	waitOrClose(done, chans)
 	closeAll(chans)
 
-	if runErr != nil && ctx.Err() != nil &&
-		(errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)) {
+	if isContextCancellation(runErr, ctx) {
 		runErr = nil
 	}
 
 	return runErr
+}
+
+func (c *Conveyer) prepareRun() ([]func(context.Context) error, []chan string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.running {
+		return nil, nil, errAlreadyRunning
+	}
+
+	c.running = true
+
+	runners := c.runnersLocked()
+
+	chans := make([]chan string, 0, len(c.chans))
+	for _, channel := range c.chans {
+		chans = append(chans, channel)
+	}
+
+	return runners, chans, nil
+}
+
+func startRunners(
+	ctx context.Context,
+	runners []func(context.Context) error,
+	errCh chan error,
+) *sync.WaitGroup {
+	var waitGroup sync.WaitGroup
+
+	for _, runner := range runners {
+		waitGroup.Add(1)
+
+		go func(runner func(context.Context) error) {
+			defer waitGroup.Done()
+			defer reportPanic(errCh)
+
+			if err := runner(ctx); err != nil {
+				select {
+				case errCh <- err:
+				default:
+				}
+			}
+		}(runner)
+	}
+
+	return &waitGroup
+}
+
+func reportPanic(errCh chan error) {
+	if recovered := recover(); recovered != nil {
+		select {
+		case errCh <- fmt.Errorf("%w: %v", errHandlerPanic, recovered):
+		default:
+		}
+	}
+}
+
+func waitForStop(ctx context.Context, errCh <-chan error, done <-chan struct{}) error {
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-errCh:
+		return err
+	case <-done:
+		return nil
+	}
+}
+
+func isContextCancellation(runErr error, ctx context.Context) bool {
+	return runErr != nil && ctx.Err() != nil && isCancellationError(runErr)
+}
+
+func isCancellationError(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func (c *Conveyer) Send(input string, data string) (err error) {
