@@ -13,6 +13,8 @@ const (
 	noMultiplexMark = "no multiplexer"
 )
 
+var errCannotBeDecorated = errors.New("can't be decorated")
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	defer closeChan(output)
 
@@ -26,7 +28,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if strings.Contains(data, noDecoratorMark) {
-				return errors.New("can't be decorated")
+				return errCannotBeDecorated
 			}
 
 			if !strings.HasPrefix(data, decoratorPrefix) {
@@ -79,13 +81,13 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
 	defer closeChan(output)
 
-	var wg sync.WaitGroup
+	var waitGroup sync.WaitGroup
 
 	for _, input := range inputs {
-		wg.Add(1)
+		waitGroup.Add(1)
 
 		go func(input chan string) {
-			defer wg.Done()
+			defer waitGroup.Done()
 
 			for {
 				select {
@@ -110,7 +112,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 		}(input)
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
 
 	return nil
 }
