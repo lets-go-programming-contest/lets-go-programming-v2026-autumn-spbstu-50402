@@ -1,11 +1,17 @@
 package db_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/L1sa620/task-6/internal/db"
 	"github.com/stretchr/testify/require"
+)
+
+var (
+	errQuery     = errors.New("connection failed")
+	errIteration = errors.New("interrupted read")
 )
 
 type fixture struct {
@@ -66,6 +72,42 @@ func TestNamesQueries(t *testing.T) {
 
 			got, err := method.read(f.service)
 			require.NoError(t, err)
+			require.Nil(t, got)
+		})
+		t.Run(method.name+"/query_error", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+
+			f.mock.ExpectQuery(method.query).WillReturnError(errQuery)
+
+			got, err := method.read(f.service)
+			require.ErrorIs(t, err, errQuery)
+			require.ErrorContains(t, err, "db query:")
+			require.Nil(t, got)
+		})
+		t.Run(method.name+"/scan_error", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil)
+			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
+
+			got, err := method.read(f.service)
+			require.ErrorContains(t, err, "rows scanning:")
+			require.Nil(t, got)
+		})
+		t.Run(method.name+"/iteration_error", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+
+			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow("Zoe").RowError(1, errIteration)
+			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
+
+			got, err := method.read(f.service)
+			require.ErrorIs(t, err, errIteration)
+			require.ErrorContains(t, err, "rows error:")
 			require.Nil(t, got)
 		})
 	}
