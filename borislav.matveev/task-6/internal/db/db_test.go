@@ -1,6 +1,7 @@
 package db_test
 
 import (
+	"database/sql"
 	"errors"
 	"testing"
 
@@ -12,9 +13,11 @@ import (
 var (
 	errQuery     = errors.New("connection failed")
 	errIteration = errors.New("interrupted read")
+	errClose     = errors.New("failed to close rows")
 )
 
 type fixture struct {
+	conn    *sql.DB
 	service db.DBService
 	mock    sqlmock.Sqlmock
 }
@@ -31,7 +34,14 @@ func newFixture(t *testing.T) fixture {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	return fixture{service: db.New(conn), mock: mock}
+	return fixture{conn: conn, service: db.New(conn), mock: mock}
+}
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	require.Same(t, f.conn, f.service.DB)
 }
 
 func TestNamesQueries(t *testing.T) {
@@ -63,6 +73,20 @@ func TestNamesQueries(t *testing.T) {
 			got, err := method.read(f.service)
 			require.NoError(t, err)
 			require.Equal(t, method.names, got)
+		})
+		t.Run(method.name+"/preserve_name_values", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			rows := sqlmock.NewRows([]string{"name"}).
+				AddRow("").
+				AddRow("  Ada  ").
+				AddRow([]byte("София"))
+			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
+
+			got, err := method.read(f.service)
+			require.NoError(t, err)
+			require.Equal(t, []string{"", "  Ada  ", "София"}, got)
 		})
 		t.Run(method.name+"/empty", func(t *testing.T) {
 			t.Parallel()
@@ -109,6 +133,36 @@ func TestNamesQueries(t *testing.T) {
 			require.ErrorIs(t, err, errIteration)
 			require.ErrorContains(t, err, "rows error:")
 			require.Nil(t, got)
+		})
+		t.Run(method.name+"/close_error_after_last_row", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").CloseError(errClose)
+			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
+
+			got, err := method.read(f.service)
+			require.ErrorIs(t, err, errClose)
+			require.ErrorContains(t, err, "rows error:")
+			require.Nil(t, got)
+		})
+		t.Run(method.name+"/retry_after_scan_error", func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			broken := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil).AddRow("Zoe")
+			f.mock.ExpectQuery(method.query).WillReturnRows(broken).RowsWillBeClosed()
+
+			got, err := method.read(f.service)
+			require.ErrorContains(t, err, "rows scanning:")
+			require.Nil(t, got)
+
+			fresh := sqlmock.NewRows([]string{"name"}).AddRow("Grace")
+			f.mock.ExpectQuery(method.query).WillReturnRows(fresh).RowsWillBeClosed()
+
+			got, err = method.read(f.service)
+			require.NoError(t, err)
+			require.Equal(t, []string{"Grace"}, got)
 		})
 	}
 }
