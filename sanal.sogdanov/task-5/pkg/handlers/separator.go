@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"errors"
-	"fmt"
 )
 
 var errNoSeparatorOutputs = errors.New("separator needs at least one output")
@@ -18,7 +17,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("separate: %w", ctx.Err())
+			return nil
 		case value, ok := <-input:
 			if !ok {
 				return nil
@@ -26,7 +25,7 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("separate: %w", ctx.Err())
+				return nil
 			case outputs[next] <- value:
 				next = (next + 1) % len(outputs)
 			}
