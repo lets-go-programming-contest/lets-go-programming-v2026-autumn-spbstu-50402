@@ -23,7 +23,7 @@ type Conveyer struct {
 	handlers []func(context.Context) error
 	started  bool
 
-	sendMu   sync.RWMutex
+	workers  sync.WaitGroup
 	stopping chan struct{}
 }
 
@@ -38,7 +38,7 @@ func New(size int) *Conveyer {
 		channels: make(map[string]chan string),
 		handlers: nil,
 		started:  false,
-		sendMu:   sync.RWMutex{},
+		workers:  sync.WaitGroup{},
 		stopping: make(chan struct{}),
 	}
 }
@@ -57,11 +57,10 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var workers sync.WaitGroup
-
 	handlerErrors := make(chan error, 1)
+
 	runHandler := func(handler func(context.Context) error) {
-		defer workers.Done()
+		defer c.workers.Done()
 
 		if err := handler(workerCtx); err != nil {
 			select {
@@ -71,7 +70,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 		}
 	}
 
-	workers.Add(len(c.handlers))
+	c.workers.Add(len(c.handlers))
 
 	for _, handler := range c.handlers {
 		go runHandler(handler)
@@ -81,20 +80,18 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 	case runErr = <-handlerErrors:
-		if contextErr := ctx.Err(); contextErr != nil && errors.Is(runErr, contextErr) {
-			runErr = nil
-		}
 	}
 
+	c.mu.Lock()
 	close(c.stopping)
-	cancel()
-	workers.Wait()
+	c.mu.Unlock()
 
-	c.sendMu.Lock()
+	cancel()
+	c.workers.Wait()
+
 	for _, ch := range c.channels {
 		close(ch)
 	}
-	c.sendMu.Unlock()
 
 	return runErr
 }
@@ -105,14 +102,20 @@ func (c *Conveyer) Send(input string, data string) error {
 		return err
 	}
 
-	c.sendMu.RLock()
-	defer c.sendMu.RUnlock()
+	c.mu.RLock()
 
 	select {
 	case <-c.stopping:
+		c.mu.RUnlock()
+
 		return errStopped
 	default:
+		c.workers.Add(1)
 	}
+
+	c.mu.RUnlock()
+
+	defer c.workers.Done()
 
 	select {
 	case <-c.stopping:
