@@ -11,11 +11,14 @@ import (
 
 const (
 	nameColumn  = "name"
-	firstUser   = "Alice"
-	secondUser  = "Bob"
 	queryErrMsg = "db query"
 	scanErrMsg  = "rows scanning"
 	rowsErrMsg  = "rows error"
+)
+
+const (
+	firstUserName  = "Alice"
+	secondUserName = "Bob"
 )
 
 type dbFixture struct {
@@ -26,158 +29,202 @@ type dbFixture struct {
 func TestNew(t *testing.T) {
 	t.Parallel()
 
-	fixture := newMockDB(t)
+	fixture := helperNewMockDB(t)
 
 	service := db.New(fixture.db)
 
 	require.Same(t, fixture.db, service.DB)
 }
 
-func TestGetNamesReturnsNames(t *testing.T) {
+func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT name FROM users$").
-		WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
+	expectedNames := []string{firstUserName, secondUserName}
 
-	service := db.New(fixture.db)
-	names, err := service.GetNames()
+	tests := []struct {
+		name          string
+		prepare       func(sqlmock.Sqlmock)
+		want          []string
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name: "returns names",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT name FROM users$").
+					WillReturnRows(helperMockNameRows(expectedNames))
+			},
+			want:          expectedNames,
+			wantErr:       nil,
+			wantErrPrefix: "",
+		},
+		{
+			name: "returns empty result",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT name FROM users$").
+					WillReturnRows(helperMockNameRows(nil))
+			},
+			want:          nil,
+			wantErr:       nil,
+			wantErrPrefix: "",
+		},
+		{
+			name: "returns query error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT name FROM users$").
+					WillReturnError(sql.ErrConnDone)
+			},
+			want:          nil,
+			wantErr:       sql.ErrConnDone,
+			wantErrPrefix: queryErrMsg,
+		},
+		{
+			name: "returns scan error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
+				mock.ExpectQuery("^SELECT name FROM users$").WillReturnRows(rows)
+			},
+			want:          nil,
+			wantErr:       nil,
+			wantErrPrefix: scanErrMsg,
+		},
+		{
+			name: "returns rows error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				rows := helperMockNameRows(expectedNames).RowError(1, sql.ErrTxDone)
+				mock.ExpectQuery("^SELECT name FROM users$").WillReturnRows(rows)
+			},
+			want:          nil,
+			wantErr:       sql.ErrTxDone,
+			wantErrPrefix: rowsErrMsg,
+		},
+	}
 
-	require.NoError(t, err)
-	require.Equal(t, []string{firstUser, secondUser}, names)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := helperNewMockDB(t)
+			test.prepare(fixture.mock)
+
+			service := db.New(fixture.db)
+			got, err := service.GetNames()
+
+			if test.wantErr != nil {
+				require.ErrorIs(t, err, test.wantErr)
+			}
+
+			if test.wantErrPrefix != "" {
+				require.ErrorContains(t, err, test.wantErrPrefix)
+			}
+
+			if test.wantErr != nil || test.wantErrPrefix != "" {
+				require.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, test.want, got)
+		})
+	}
 }
 
-func TestGetNamesReturnsEmptyResult(t *testing.T) {
+func TestGetUniqueNames(t *testing.T) {
 	t.Parallel()
 
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT name FROM users$").
-		WillReturnRows(mockNameRows(nil))
+	expectedNames := []string{firstUserName, secondUserName}
 
-	service := db.New(fixture.db)
-	names, err := service.GetNames()
+	tests := []struct {
+		name          string
+		prepare       func(sqlmock.Sqlmock)
+		want          []string
+		wantErr       error
+		wantErrPrefix string
+	}{
+		{
+			name: "returns unique names",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
+					WillReturnRows(helperMockNameRows(expectedNames))
+			},
+			want:          expectedNames,
+			wantErr:       nil,
+			wantErrPrefix: "",
+		},
+		{
+			name: "returns empty result",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
+					WillReturnRows(helperMockNameRows(nil))
+			},
+			want:          nil,
+			wantErr:       nil,
+			wantErrPrefix: "",
+		},
+		{
+			name: "returns query error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
+					WillReturnError(sql.ErrConnDone)
+			},
+			want:          nil,
+			wantErr:       sql.ErrConnDone,
+			wantErrPrefix: queryErrMsg,
+		},
+		{
+			name: "returns scan error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
+				mock.ExpectQuery("^SELECT DISTINCT name FROM users$").WillReturnRows(rows)
+			},
+			want:          nil,
+			wantErr:       nil,
+			wantErrPrefix: scanErrMsg,
+		},
+		{
+			name: "returns rows error",
+			prepare: func(mock sqlmock.Sqlmock) {
+				rows := helperMockNameRows(expectedNames).RowError(1, sql.ErrTxDone)
+				mock.ExpectQuery("^SELECT DISTINCT name FROM users$").WillReturnRows(rows)
+			},
+			want:          nil,
+			wantErr:       sql.ErrTxDone,
+			wantErrPrefix: rowsErrMsg,
+		},
+	}
 
-	require.NoError(t, err)
-	require.Nil(t, names)
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			fixture := helperNewMockDB(t)
+			test.prepare(fixture.mock)
+
+			service := db.New(fixture.db)
+			got, err := service.GetUniqueNames()
+
+			if test.wantErr != nil {
+				require.ErrorIs(t, err, test.wantErr)
+			}
+
+			if test.wantErrPrefix != "" {
+				require.ErrorContains(t, err, test.wantErrPrefix)
+			}
+
+			if test.wantErr != nil || test.wantErrPrefix != "" {
+				require.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, test.want, got)
+		})
+	}
 }
 
-func TestGetNamesReturnsQueryError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT name FROM users$").
-		WillReturnError(sql.ErrConnDone)
-
-	service := db.New(fixture.db)
-	names, err := service.GetNames()
-
-	require.ErrorIs(t, err, sql.ErrConnDone)
-	require.ErrorContains(t, err, queryErrMsg)
-	require.Nil(t, names)
-}
-
-func TestGetNamesReturnsScanError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
-	fixture.mock.ExpectQuery("^SELECT name FROM users$").WillReturnRows(rows)
-
-	service := db.New(fixture.db)
-	names, err := service.GetNames()
-
-	require.ErrorContains(t, err, scanErrMsg)
-	require.Nil(t, names)
-}
-
-func TestGetNamesReturnsRowsError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
-	fixture.mock.ExpectQuery("^SELECT name FROM users$").WillReturnRows(rows)
-
-	service := db.New(fixture.db)
-	names, err := service.GetNames()
-
-	require.ErrorIs(t, err, sql.ErrTxDone)
-	require.ErrorContains(t, err, rowsErrMsg)
-	require.Nil(t, names)
-}
-
-func TestGetUniqueNamesReturnsUniqueNames(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
-		WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
-
-	service := db.New(fixture.db)
-	names, err := service.GetUniqueNames()
-
-	require.NoError(t, err)
-	require.Equal(t, []string{firstUser, secondUser}, names)
-}
-
-func TestGetUniqueNamesReturnsEmptyResult(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
-		WillReturnRows(mockNameRows(nil))
-
-	service := db.New(fixture.db)
-	names, err := service.GetUniqueNames()
-
-	require.NoError(t, err)
-	require.Nil(t, names)
-}
-
-func TestGetUniqueNamesReturnsQueryError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	fixture.mock.ExpectQuery("^SELECT DISTINCT name FROM users$").
-		WillReturnError(sql.ErrConnDone)
-
-	service := db.New(fixture.db)
-	names, err := service.GetUniqueNames()
-
-	require.ErrorIs(t, err, sql.ErrConnDone)
-	require.ErrorContains(t, err, queryErrMsg)
-	require.Nil(t, names)
-}
-
-func TestGetUniqueNamesReturnsScanError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
-	fixture.mock.ExpectQuery("^SELECT DISTINCT name FROM users$").WillReturnRows(rows)
-
-	service := db.New(fixture.db)
-	names, err := service.GetUniqueNames()
-
-	require.ErrorContains(t, err, scanErrMsg)
-	require.Nil(t, names)
-}
-
-func TestGetUniqueNamesReturnsRowsError(t *testing.T) {
-	t.Parallel()
-
-	fixture := newMockDB(t)
-	rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
-	fixture.mock.ExpectQuery("^SELECT DISTINCT name FROM users$").WillReturnRows(rows)
-
-	service := db.New(fixture.db)
-	names, err := service.GetUniqueNames()
-
-	require.ErrorIs(t, err, sql.ErrTxDone)
-	require.ErrorContains(t, err, rowsErrMsg)
-	require.Nil(t, names)
-}
-
-func newMockDB(t *testing.T) *dbFixture {
+func helperNewMockDB(t *testing.T) *dbFixture {
 	t.Helper()
 
 	mockDB, mock, err := sqlmock.New()
@@ -192,7 +239,7 @@ func newMockDB(t *testing.T) *dbFixture {
 	return &dbFixture{db: mockDB, mock: mock}
 }
 
-func mockNameRows(names []string) *sqlmock.Rows {
+func helperMockNameRows(names []string) *sqlmock.Rows {
 	rows := sqlmock.NewRows([]string{nameColumn})
 
 	for _, name := range names {
