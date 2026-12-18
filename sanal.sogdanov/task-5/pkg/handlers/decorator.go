@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 )
 
@@ -15,7 +14,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("decorate: %w", ctx.Err())
+			return nil
 		case value, ok := <-input:
 			if !ok {
 				return nil
@@ -31,7 +30,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 
 			select {
 			case <-ctx.Done():
-				return fmt.Errorf("decorate: %w", ctx.Err())
+				return nil
 			case output <- value:
 			}
 		}

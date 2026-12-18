@@ -28,6 +28,10 @@ type Conveyer struct {
 }
 
 func New(size int) *Conveyer {
+	if size < 0 {
+		panic("channel size must be non-negative")
+	}
+
 	return &Conveyer{
 		size:     size,
 		mu:       sync.RWMutex{},
