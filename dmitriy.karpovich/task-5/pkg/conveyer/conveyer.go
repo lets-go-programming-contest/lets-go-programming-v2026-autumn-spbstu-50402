@@ -25,6 +25,7 @@ type Conveyer struct {
 	handlers []handlerFunc
 	started  bool
 	stop     chan struct{}
+	stopOnce sync.Once
 }
 
 func New(size int) *Conveyer {
@@ -40,6 +41,7 @@ func New(size int) *Conveyer {
 		handlers: make([]handlerFunc, 0),
 		started:  false,
 		stop:     make(chan struct{}),
+		stopOnce: sync.Once{},
 	}
 }
 
@@ -47,14 +49,17 @@ func (conveyer *Conveyer) RegisterDecorator(
 	decorator func(context.Context, chan string, chan string) error,
 	input string,
 	output string,
-) {
+) error {
 	if decorator == nil {
-		return
+		return nil
 	}
 
-	conveyer.registerHandler([]string{input, output}, func(channels []chan string) handlerFunc {
+	return conveyer.registerHandler(func() handlerFunc {
+		inputChannel := conveyer.create(input)
+		outputChannel := conveyer.create(output)
+
 		return func(ctx context.Context) error {
-			return decorator(ctx, channels[0], channels[1])
+			return decorator(ctx, inputChannel, outputChannel)
 		}
 	})
 }
@@ -63,17 +68,21 @@ func (conveyer *Conveyer) RegisterMultiplexer(
 	multiplexer func(context.Context, []chan string, chan string) error,
 	inputs []string,
 	output string,
-) {
+) error {
 	if multiplexer == nil {
-		return
+		return nil
 	}
 
-	channelNames := append([]string(nil), inputs...)
-	channelNames = append(channelNames, output)
+	return conveyer.registerHandler(func() handlerFunc {
+		inputChannels := make([]chan string, len(inputs))
+		for index, name := range inputs {
+			inputChannels[index] = conveyer.create(name)
+		}
 
-	conveyer.registerHandler(channelNames, func(channels []chan string) handlerFunc {
+		outputChannel := conveyer.create(output)
+
 		return func(ctx context.Context) error {
-			return multiplexer(ctx, channels[:len(channels)-1], channels[len(channels)-1])
+			return multiplexer(ctx, inputChannels, outputChannel)
 		}
 	})
 }
@@ -82,18 +91,21 @@ func (conveyer *Conveyer) RegisterSeparator(
 	separator func(context.Context, chan string, []chan string) error,
 	input string,
 	outputs []string,
-) {
+) error {
 	if separator == nil {
-		return
+		return nil
 	}
 
-	channelNames := make([]string, 0, len(outputs)+1)
-	channelNames = append(channelNames, input)
-	channelNames = append(channelNames, outputs...)
+	return conveyer.registerHandler(func() handlerFunc {
+		inputChannel := conveyer.create(input)
+		outputChannels := make([]chan string, len(outputs))
 
-	conveyer.registerHandler(channelNames, func(channels []chan string) handlerFunc {
+		for index, name := range outputs {
+			outputChannels[index] = conveyer.create(name)
+		}
+
 		return func(ctx context.Context) error {
-			return separator(ctx, channels[0], channels[1:])
+			return separator(ctx, inputChannel, outputChannels)
 		}
 	})
 }
@@ -148,7 +160,7 @@ func (conveyer *Conveyer) Run(ctx context.Context) error {
 	conveyer.mu.Unlock()
 
 	runContext, cancel := context.WithCancel(ctx)
-	results := make(chan error, len(handlers))
+	handlerErrors := make(chan error, len(handlers))
 
 	var workerGroup sync.WaitGroup
 
@@ -158,7 +170,7 @@ func (conveyer *Conveyer) Run(ctx context.Context) error {
 		go func(currentHandler handlerFunc) {
 			defer workerGroup.Done()
 
-			results <- currentHandler(runContext)
+			handlerErrors <- currentHandler(runContext)
 		}(handler)
 	}
 
@@ -169,25 +181,20 @@ func (conveyer *Conveyer) Run(ctx context.Context) error {
 
 	for completedHandlers < len(handlers) && waiting {
 		select {
-		case handlerError := <-results:
+		case handlerError := <-handlerErrors:
 			completedHandlers++
 
 			if handlerError != nil {
 				runError = handlerError
-
-				cancel()
-
 				waiting = false
 			}
-
 		case <-ctx.Done():
-			cancel()
-
 			waiting = false
 		}
 	}
 
 	cancel()
+	conveyer.stopSending()
 	workerGroup.Wait()
 	conveyer.closeChannels()
 
@@ -198,8 +205,14 @@ func (conveyer *Conveyer) Run(ctx context.Context) error {
 	return nil
 }
 
+func (conveyer *Conveyer) stopSending() {
+	conveyer.stopOnce.Do(func() {
+		close(conveyer.stop)
+	})
+}
+
 func (conveyer *Conveyer) closeChannels() {
-	close(conveyer.stop)
+	conveyer.stopSending()
 
 	conveyer.sendMu.Lock()
 	defer conveyer.sendMu.Unlock()
@@ -233,21 +246,15 @@ func (conveyer *Conveyer) create(name string) chan string {
 	return channel
 }
 
-func (conveyer *Conveyer) registerHandler(
-	channelNames []string,
-	createHandler func([]chan string) handlerFunc,
-) {
+func (conveyer *Conveyer) registerHandler(createHandler func() handlerFunc) error {
 	conveyer.mu.Lock()
 	defer conveyer.mu.Unlock()
 
 	if conveyer.started {
-		return
+		return ErrAlreadyRun
 	}
 
-	channels := make([]chan string, len(channelNames))
-	for index, name := range channelNames {
-		channels[index] = conveyer.create(name)
-	}
+	conveyer.handlers = append(conveyer.handlers, createHandler())
 
-	conveyer.handlers = append(conveyer.handlers, createHandler(channels))
+	return nil
 }
