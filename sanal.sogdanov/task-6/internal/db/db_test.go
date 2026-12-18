@@ -67,7 +67,7 @@ func (method namesMethod) testResults(t *testing.T) {
 		t.Run(result.name, func(t *testing.T) {
 			t.Parallel()
 
-			service, query := newMockQuery(t, method.query)
+			service, query := helperMockQuery(t, method.query)
 			rows := sqlmock.NewRows([]string{"name"})
 
 			for _, name := range result.names {
@@ -133,7 +133,7 @@ func (method namesMethod) testErrors(t *testing.T) {
 		t.Run(failure.name, func(t *testing.T) {
 			t.Parallel()
 
-			service, query := newMockQuery(t, method.query)
+			service, query := helperMockQuery(t, method.query)
 			failure.setup(query)
 
 			got, err := method.call(service)
@@ -152,7 +152,7 @@ func (method namesMethod) testErrors(t *testing.T) {
 	}
 }
 
-func newMockQuery(t *testing.T, sql string) (db.DBService, *sqlmock.ExpectedQuery) {
+func helperMockQuery(t *testing.T, sql string) (db.DBService, *sqlmock.ExpectedQuery) {
 	t.Helper()
 
 	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
