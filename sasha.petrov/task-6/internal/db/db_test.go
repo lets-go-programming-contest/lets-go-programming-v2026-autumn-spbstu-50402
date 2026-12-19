@@ -66,6 +66,7 @@ func TestGetNames(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
 			require.NoError(t, err)
 			cleanupMockDatabase(t, sqlDB, mock)
+
 			if testCase.queryError != nil {
 				mock.ExpectQuery(allNamesQuery).WillReturnError(testCase.queryError)
 			} else {
@@ -137,6 +138,7 @@ func TestGetUniqueNames(t *testing.T) {
 			sqlDB, mock, err := sqlmock.New()
 			require.NoError(t, err)
 			cleanupMockDatabase(t, sqlDB, mock)
+
 			if testCase.queryError != nil {
 				mock.ExpectQuery(uniqueNamesQuery).WillReturnError(testCase.queryError)
 			} else {
