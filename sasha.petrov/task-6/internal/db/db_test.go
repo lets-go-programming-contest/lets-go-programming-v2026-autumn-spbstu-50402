@@ -15,13 +15,18 @@ const (
 	uniqueNamesQuery = "SELECT DISTINCT name FROM users"
 )
 
+var (
+	errDatabaseUnavailable = errors.New("database unavailable")
+	errRowFailure          = errors.New("row failure")
+)
+
 func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	queryError := errors.New("database unavailable")
+	queryError := errDatabaseUnavailable
 	scanErrorRows := sqlmock.NewRows([]string{"name", "extra"}).AddRow("Alice", "extra")
 	iterationErrorRows := sqlmock.NewRows([]string{"name"}).AddRow("Alice")
-	iterationErrorRows.RowError(0, errors.New("row failure"))
+	iterationErrorRows.RowError(0, errRowFailure)
 
 	testCases := []struct {
 		name          string
@@ -58,12 +63,15 @@ func TestGetNames(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			sqlDB, mock := newMockDatabase(t)
+			sqlDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			cleanupMockDatabase(t, sqlDB, mock)
 			if testCase.queryError != nil {
 				mock.ExpectQuery(allNamesQuery).WillReturnError(testCase.queryError)
 			} else {
 				mock.ExpectQuery(allNamesQuery).WillReturnRows(testCase.rows)
 			}
+
 			mock.ExpectClose()
 
 			names, err := db.New(sqlDB).GetNames()
@@ -86,8 +94,10 @@ func TestGetNames(t *testing.T) {
 func TestGetUniqueNames(t *testing.T) {
 	t.Parallel()
 
-	queryError := errors.New("database unavailable")
+	queryError := errDatabaseUnavailable
 	badRows := sqlmock.NewRows([]string{"name", "extra"}).AddRow("Alice", "extra")
+	rowErrorRows := sqlmock.NewRows([]string{"name"}).AddRow("Alice")
+	rowErrorRows.RowError(0, errRowFailure)
 
 	testCases := []struct {
 		name          string
@@ -113,18 +123,26 @@ func TestGetUniqueNames(t *testing.T) {
 			rows:          badRows,
 			wantErrorText: "rows scanning",
 		},
+		{
+			name:          "row iteration fails",
+			rows:          rowErrorRows,
+			wantErrorText: "rows error",
+		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
-			sqlDB, mock := newMockDatabase(t)
+			sqlDB, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			cleanupMockDatabase(t, sqlDB, mock)
 			if testCase.queryError != nil {
 				mock.ExpectQuery(uniqueNamesQuery).WillReturnError(testCase.queryError)
 			} else {
 				mock.ExpectQuery(uniqueNamesQuery).WillReturnRows(testCase.rows)
 			}
+
 			mock.ExpectClose()
 
 			names, err := db.New(sqlDB).GetUniqueNames()
@@ -134,6 +152,7 @@ func TestGetUniqueNames(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+
 			require.Equal(t, testCase.wantNames, names)
 
 			if testCase.wantError != nil {
@@ -143,15 +162,11 @@ func TestGetUniqueNames(t *testing.T) {
 	}
 }
 
-func newMockDatabase(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
+func cleanupMockDatabase(t *testing.T, sqlDB *sql.DB, mock sqlmock.Sqlmock) {
 	t.Helper()
 
-	sqlDB, mock, err := sqlmock.New()
-	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, sqlDB.Close())
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
-
-	return sqlDB, mock
 }
