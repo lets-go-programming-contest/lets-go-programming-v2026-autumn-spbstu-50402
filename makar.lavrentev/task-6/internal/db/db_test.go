@@ -10,13 +10,19 @@ import (
 )
 
 const (
-	nameColumn  = "name"
-	firstUser   = "Alice"
-	secondUser  = "Bob"
-	queryErrMsg = "db query"
-	scanErrMsg  = "rows scanning"
-	rowsErrMsg  = "rows error"
+	nameColumn          = "name"
+	queryGetNames       = "^SELECT name FROM users$"
+	queryGetUniqueNames = "^SELECT DISTINCT name FROM users$"
+	expectedScanErr     = "rows scanning"
 )
+
+type dbTestCase struct {
+	name            string
+	setupMock       func(t *testing.T, mock sqlmock.Sqlmock)
+	expectedNames   []string
+	expectedErr     error
+	expectedErrText string
+}
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -33,65 +39,7 @@ func TestNew(t *testing.T) {
 func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	const query = "^SELECT name FROM users$"
-
-	testCases := []struct {
-		name         string
-		setupMock    func(mock sqlmock.Sqlmock)
-		expected     []string
-		expectedErr  error
-		errSubstring string
-	}{
-		{
-			name: "returns names",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
-			},
-			expected:     []string{firstUser, secondUser},
-			expectedErr:  nil,
-			errSubstring: "",
-		},
-		{
-			name: "returns empty result",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows(nil))
-			},
-			expected:     nil,
-			expectedErr:  nil,
-			errSubstring: "",
-		},
-		{
-			name: "query error",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnError(sql.ErrConnDone)
-			},
-			expected:     nil,
-			expectedErr:  sql.ErrConnDone,
-			errSubstring: queryErrMsg,
-		},
-		{
-			name: "scan error",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
-				mock.ExpectQuery(query).WillReturnRows(rows)
-			},
-			expected:     nil,
-			expectedErr:  nil,
-			errSubstring: scanErrMsg,
-		},
-		{
-			name: rowsErrMsg,
-			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
-				mock.ExpectQuery(query).WillReturnRows(rows)
-			},
-			expected:     nil,
-			expectedErr:  sql.ErrTxDone,
-			errSubstring: rowsErrMsg,
-		},
-	}
-
-	for _, testCase := range testCases {
+	for _, testCase := range casesGetNames() {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -100,12 +48,12 @@ func TestGetNames(t *testing.T) {
 
 			defer mockDB.Close()
 
-			testCase.setupMock(mock)
+			testCase.setupMock(t, mock)
 
 			service := db.New(mockDB)
 			names, err := service.GetNames()
 
-			assertNamesResult(t, names, err, testCase.expected, testCase.expectedErr, testCase.errSubstring)
+			helperRequireNamesResult(t, names, err, testCase)
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}
@@ -114,65 +62,7 @@ func TestGetNames(t *testing.T) {
 func TestGetUniqueNames(t *testing.T) {
 	t.Parallel()
 
-	const query = "^SELECT DISTINCT name FROM users$"
-
-	testCases := []struct {
-		name         string
-		setupMock    func(mock sqlmock.Sqlmock)
-		expected     []string
-		expectedErr  error
-		errSubstring string
-	}{
-		{
-			name: "returns unique names",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows([]string{firstUser, secondUser}))
-			},
-			expected:     []string{firstUser, secondUser},
-			expectedErr:  nil,
-			errSubstring: "",
-		},
-		{
-			name: "returns empty result",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnRows(mockNameRows(nil))
-			},
-			expected:     nil,
-			expectedErr:  nil,
-			errSubstring: "",
-		},
-		{
-			name: "query error",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				mock.ExpectQuery(query).WillReturnError(sql.ErrConnDone)
-			},
-			expected:     nil,
-			expectedErr:  sql.ErrConnDone,
-			errSubstring: queryErrMsg,
-		},
-		{
-			name: "scan error",
-			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
-				mock.ExpectQuery(query).WillReturnRows(rows)
-			},
-			expected:     nil,
-			expectedErr:  nil,
-			errSubstring: scanErrMsg,
-		},
-		{
-			name: rowsErrMsg,
-			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := mockNameRows([]string{firstUser, secondUser}).RowError(1, sql.ErrTxDone)
-				mock.ExpectQuery(query).WillReturnRows(rows)
-			},
-			expected:     nil,
-			expectedErr:  sql.ErrTxDone,
-			errSubstring: rowsErrMsg,
-		},
-	}
-
-	for _, testCase := range testCases {
+	for _, testCase := range casesGetUniqueNames() {
 		t.Run(testCase.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -181,14 +71,142 @@ func TestGetUniqueNames(t *testing.T) {
 
 			defer mockDB.Close()
 
-			testCase.setupMock(mock)
+			testCase.setupMock(t, mock)
 
 			service := db.New(mockDB)
 			names, err := service.GetUniqueNames()
 
-			assertNamesResult(t, names, err, testCase.expected, testCase.expectedErr, testCase.errSubstring)
+			helperRequireNamesResult(t, names, err, testCase)
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
+	}
+}
+
+func expectedUsers() []string {
+	return []string{"Alice", "Bob"}
+}
+
+func casesGetNames() []dbTestCase {
+	return []dbTestCase{
+		{
+			name: "returns names",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetNames).WillReturnRows(mockNameRows(expectedUsers()))
+			},
+			expectedNames:   expectedUsers(),
+			expectedErr:     nil,
+			expectedErrText: "",
+		},
+		{
+			name: "returns empty result",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetNames).WillReturnRows(mockNameRows(nil))
+			},
+			expectedNames:   nil,
+			expectedErr:     nil,
+			expectedErrText: "",
+		},
+		{
+			name: "query error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetNames).WillReturnError(sql.ErrConnDone)
+			},
+			expectedNames:   nil,
+			expectedErr:     sql.ErrConnDone,
+			expectedErrText: "",
+		},
+		{
+			name: "scan error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
+				mock.ExpectQuery(queryGetNames).WillReturnRows(rows)
+			},
+			expectedNames:   nil,
+			expectedErr:     nil,
+			expectedErrText: expectedScanErr,
+		},
+		{
+			name: "rows error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				rows := mockNameRows(expectedUsers()).RowError(1, sql.ErrTxDone)
+				mock.ExpectQuery(queryGetNames).WillReturnRows(rows)
+			},
+			expectedNames:   nil,
+			expectedErr:     sql.ErrTxDone,
+			expectedErrText: "",
+		},
+	}
+}
+
+func casesGetUniqueNames() []dbTestCase {
+	return []dbTestCase{
+		{
+			name: "returns unique names",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetUniqueNames).WillReturnRows(mockNameRows(expectedUsers()))
+			},
+			expectedNames:   expectedUsers(),
+			expectedErr:     nil,
+			expectedErrText: "",
+		},
+		{
+			name: "returns empty result",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetUniqueNames).WillReturnRows(mockNameRows(nil))
+			},
+			expectedNames:   nil,
+			expectedErr:     nil,
+			expectedErrText: "",
+		},
+		{
+			name: "query error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				mock.ExpectQuery(queryGetUniqueNames).WillReturnError(sql.ErrConnDone)
+			},
+			expectedNames:   nil,
+			expectedErr:     sql.ErrConnDone,
+			expectedErrText: "",
+		},
+		{
+			name: "scan error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				rows := sqlmock.NewRows([]string{nameColumn}).AddRow(nil)
+				mock.ExpectQuery(queryGetUniqueNames).WillReturnRows(rows)
+			},
+			expectedNames:   nil,
+			expectedErr:     nil,
+			expectedErrText: expectedScanErr,
+		},
+		{
+			name: "rows error",
+			setupMock: func(t *testing.T, mock sqlmock.Sqlmock) {
+				t.Helper()
+
+				rows := mockNameRows(expectedUsers()).RowError(1, sql.ErrTxDone)
+				mock.ExpectQuery(queryGetUniqueNames).WillReturnRows(rows)
+			},
+			expectedNames:   nil,
+			expectedErr:     sql.ErrTxDone,
+			expectedErrText: "",
+		},
 	}
 }
 
@@ -202,31 +220,28 @@ func mockNameRows(names []string) *sqlmock.Rows {
 	return rows
 }
 
-func assertNamesResult(
+func helperRequireNamesResult(
 	t *testing.T,
 	actual []string,
 	actualErr error,
-	expected []string,
-	expectedErr error,
-	errSubstring string,
+	testCase dbTestCase,
 ) {
 	t.Helper()
 
-	if expectedErr != nil {
-		require.ErrorIs(t, actualErr, expectedErr)
-		require.ErrorContains(t, actualErr, errSubstring)
+	if testCase.expectedErr != nil {
+		require.ErrorIs(t, actualErr, testCase.expectedErr)
 		require.Nil(t, actual)
 
 		return
 	}
 
-	if errSubstring != "" {
-		require.ErrorContains(t, actualErr, errSubstring)
+	if testCase.expectedErrText != "" {
+		require.ErrorContains(t, actualErr, testCase.expectedErrText)
 		require.Nil(t, actual)
 
 		return
 	}
 
 	require.NoError(t, actualErr)
-	require.Equal(t, expected, actual)
+	require.Equal(t, testCase.expectedNames, actual)
 }

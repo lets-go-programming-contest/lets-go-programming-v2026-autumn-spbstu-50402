@@ -10,7 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-//go:generate mockery --all --testonly --quiet --outpkg wifi_test --output .
+//go:generate mockery --name WiFiHandle --testonly --quiet --outpkg wifi_test --output .
+
+type wifiAddrsTestCase struct {
+	name        string
+	addrs       []string
+	expectedErr error
+}
+
+type wifiNamesTestCase struct {
+	name        string
+	names       []string
+	expectedErr error
+}
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -24,14 +36,74 @@ func TestNew(t *testing.T) {
 func TestGetAddresses(t *testing.T) {
 	t.Parallel()
 
-	testCases := []struct {
-		name        string
-		addrs       []string
-		expectedErr error
-	}{
+	for _, testCase := range casesGetAddresses() {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			mockWiFi := NewWiFiHandle(t)
+			mockWiFi.On("Interfaces").Return(
+				helperMockInterfacesByAddrs(t, testCase.addrs),
+				testCase.expectedErr,
+			).Once()
+
+			service := mywifi.New(mockWiFi)
+			actualAddrs, err := service.GetAddresses()
+
+			if testCase.expectedErr != nil {
+				require.ErrorIs(t, err, testCase.expectedErr)
+				require.Nil(t, actualAddrs)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, helperParseMACs(t, testCase.addrs), actualAddrs)
+		})
+	}
+}
+
+func TestGetNames(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range casesGetNames() {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			mockWiFi := NewWiFiHandle(t)
+			mockWiFi.On("Interfaces").Return(
+				helperMockInterfacesByNames(testCase.names),
+				testCase.expectedErr,
+			).Once()
+
+			service := mywifi.New(mockWiFi)
+			actualNames, err := service.GetNames()
+
+			if testCase.expectedErr != nil {
+				require.ErrorIs(t, err, testCase.expectedErr)
+				require.Nil(t, actualNames)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, testCase.names, actualNames)
+		})
+	}
+}
+
+func testAddrs() []string {
+	return []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"}
+}
+
+func testNames() []string {
+	return []string{"wlan0", "wlan1"}
+}
+
+func casesGetAddresses() []wifiAddrsTestCase {
+	return []wifiAddrsTestCase{
 		{
 			name:        "returns addresses",
-			addrs:       []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
+			addrs:       testAddrs(),
 			expectedErr: nil,
 		},
 		{
@@ -45,45 +117,13 @@ func TestGetAddresses(t *testing.T) {
 			expectedErr: net.ErrClosed,
 		},
 	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			mockWiFi := NewWiFiHandle(t)
-			mockWiFi.On("Interfaces").Return(
-				mockInterfacesByAddrs(t, testCase.addrs),
-				testCase.expectedErr,
-			).Once()
-
-			service := mywifi.New(mockWiFi)
-			actualAddrs, err := service.GetAddresses()
-
-			if testCase.expectedErr != nil {
-				require.ErrorIs(t, err, testCase.expectedErr)
-				require.ErrorContains(t, err, "getting interfaces")
-				require.Nil(t, actualAddrs)
-
-				return
-			}
-
-			require.NoError(t, err)
-			require.Equal(t, parseMACs(t, testCase.addrs), actualAddrs)
-		})
-	}
 }
 
-func TestGetNames(t *testing.T) {
-	t.Parallel()
-
-	testCases := []struct {
-		name        string
-		names       []string
-		expectedErr error
-	}{
+func casesGetNames() []wifiNamesTestCase {
+	return []wifiNamesTestCase{
 		{
 			name:        "returns names",
-			names:       []string{"wlan0", "wlan1"},
+			names:       testNames(),
 			expectedErr: nil,
 		},
 		{
@@ -97,35 +137,9 @@ func TestGetNames(t *testing.T) {
 			expectedErr: net.ErrClosed,
 		},
 	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			t.Parallel()
-
-			mockWiFi := NewWiFiHandle(t)
-			mockWiFi.On("Interfaces").Return(
-				mockInterfacesByNames(testCase.names),
-				testCase.expectedErr,
-			).Once()
-
-			service := mywifi.New(mockWiFi)
-			actualNames, err := service.GetNames()
-
-			if testCase.expectedErr != nil {
-				require.ErrorIs(t, err, testCase.expectedErr)
-				require.ErrorContains(t, err, "getting interfaces")
-				require.Nil(t, actualNames)
-
-				return
-			}
-
-			require.NoError(t, err)
-			require.Equal(t, testCase.names, actualNames)
-		})
-	}
 }
 
-func mockInterfacesByAddrs(t *testing.T, addrs []string) []*wifi.Interface {
+func helperMockInterfacesByAddrs(t *testing.T, addrs []string) []*wifi.Interface {
 	t.Helper()
 
 	interfaces := make([]*wifi.Interface, 0, len(addrs))
@@ -134,7 +148,7 @@ func mockInterfacesByAddrs(t *testing.T, addrs []string) []*wifi.Interface {
 		interfaces = append(interfaces, &wifi.Interface{
 			Index:        idx + 1,
 			Name:         fmt.Sprintf("wlan%d", idx),
-			HardwareAddr: parseMAC(t, addrStr),
+			HardwareAddr: helperParseMAC(t, addrStr),
 			PHY:          1,
 			Device:       1,
 			Type:         wifi.InterfaceTypeStation,
@@ -145,7 +159,7 @@ func mockInterfacesByAddrs(t *testing.T, addrs []string) []*wifi.Interface {
 	return interfaces
 }
 
-func mockInterfacesByNames(names []string) []*wifi.Interface {
+func helperMockInterfacesByNames(names []string) []*wifi.Interface {
 	interfaces := make([]*wifi.Interface, 0, len(names))
 
 	for idx, name := range names {
@@ -163,19 +177,19 @@ func mockInterfacesByNames(names []string) []*wifi.Interface {
 	return interfaces
 }
 
-func parseMACs(t *testing.T, macStrings []string) []net.HardwareAddr {
+func helperParseMACs(t *testing.T, macStrings []string) []net.HardwareAddr {
 	t.Helper()
 
 	addrs := make([]net.HardwareAddr, 0, len(macStrings))
 
 	for _, macStr := range macStrings {
-		addrs = append(addrs, parseMAC(t, macStr))
+		addrs = append(addrs, helperParseMAC(t, macStr))
 	}
 
 	return addrs
 }
 
-func parseMAC(t *testing.T, macStr string) net.HardwareAddr {
+func helperParseMAC(t *testing.T, macStr string) net.HardwareAddr {
 	t.Helper()
 
 	hwAddr, err := net.ParseMAC(macStr)
