@@ -11,7 +11,10 @@ import (
 
 const undefinedData = "undefined"
 
-var ErrChanNotFound = errors.New("chan not found")
+var (
+	ErrChanNotFound   = errors.New("chan not found")
+	ErrConveyerClosed = errors.New("conveyer is closed")
+)
 
 type handlerFunc func(ctx context.Context) error
 
@@ -20,7 +23,7 @@ type Conveyer struct {
 	channels map[string]chan string
 	handlers []handlerFunc
 	chanSize int
-	closed   bool
+	done     chan struct{}
 }
 
 func New(size int) *Conveyer {
@@ -29,7 +32,7 @@ func New(size int) *Conveyer {
 		channels: make(map[string]chan string),
 		handlers: make([]handlerFunc, 0),
 		chanSize: max(size, 0),
-		closed:   false,
+		done:     make(chan struct{}),
 	}
 }
 
@@ -90,6 +93,12 @@ func (c *Conveyer) RegisterSeparator(
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
+	select {
+	case <-c.done:
+		return ErrConveyerClosed
+	default:
+	}
+
 	defer c.closeChannels()
 
 	c.mu.RLock()
@@ -114,16 +123,25 @@ func (c *Conveyer) Run(ctx context.Context) error {
 
 func (c *Conveyer) Send(input string, data string) error {
 	c.mu.RLock()
-	channel, exists := c.channels[input]
-	c.mu.RUnlock()
+	defer c.mu.RUnlock()
 
+	channel, exists := c.channels[input]
 	if !exists {
 		return ErrChanNotFound
 	}
 
-	channel <- data
+	select {
+	case <-c.done:
+		return ErrConveyerClosed
+	default:
+	}
 
-	return nil
+	select {
+	case <-c.done:
+		return ErrConveyerClosed
+	case channel <- data:
+		return nil
+	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
@@ -155,14 +173,10 @@ func (c *Conveyer) getOrCreateChannel(name string) chan string {
 }
 
 func (c *Conveyer) closeChannels() {
+	close(c.done)
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	if c.closed {
-		return
-	}
-
-	c.closed = true
 
 	for _, channel := range c.channels {
 		close(channel)
