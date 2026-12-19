@@ -11,7 +11,10 @@ import (
 
 const undefinedData = "undefined"
 
-var ErrChanNotFound = errors.New("chan not found")
+var (
+	ErrChanNotFound = errors.New("chan not found")
+	ErrStopped      = errors.New("conveyer is stopped")
+)
 
 type (
 	Decorator   func(ctx context.Context, input chan string, output chan string) error
@@ -26,6 +29,8 @@ type Conveyer struct {
 	mu       sync.RWMutex
 	channels map[string]chan string
 	stages   []stage
+	stopped  chan struct{}
+	senders  sync.WaitGroup
 }
 
 func New(size int) *Conveyer {
@@ -34,6 +39,8 @@ func New(size int) *Conveyer {
 		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
 		stages:   nil,
+		stopped:  make(chan struct{}),
+		senders:  sync.WaitGroup{},
 	}
 }
 
@@ -97,9 +104,18 @@ func (c *Conveyer) Send(input string, data string) error {
 		return err
 	}
 
-	channel <- data
+	if err := c.beginSend(); err != nil {
+		return err
+	}
 
-	return nil
+	defer c.senders.Done()
+
+	select {
+	case <-c.stopped:
+		return ErrStopped
+	case channel <- data:
+		return nil
+	}
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
@@ -114,6 +130,20 @@ func (c *Conveyer) Recv(output string) (string, error) {
 	}
 
 	return data, nil
+}
+
+func (c *Conveyer) beginSend() error {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	select {
+	case <-c.stopped:
+		return ErrStopped
+	default:
+		c.senders.Add(1)
+
+		return nil
+	}
 }
 
 func (c *Conveyer) find(name string) (chan string, error) {
@@ -159,6 +189,9 @@ func (c *Conveyer) registeredStages() []stage {
 func (c *Conveyer) closeChannels() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	close(c.stopped)
+	c.senders.Wait()
 
 	for _, channel := range c.channels {
 		close(channel)
