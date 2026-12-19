@@ -10,14 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-//go:generate mockery --name WiFiHandle --dir . --output . --outpkg wifi_test --filename mock_wifi_handle_test.go
+var errInterfacesUnavailable = errors.New("interfaces unavailable")
+
+//go:generate mockery --name WiFiHandle --dir . --output . --outpkg wifi_test --filename WiFiHandle_test.go
 
 func TestGetAddresses(t *testing.T) {
 	t.Parallel()
 
 	firstAddress := net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}
 	secondAddress := net.HardwareAddr{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff}
-	interfacesError := errors.New("interfaces unavailable")
+	interfacesError := errInterfacesUnavailable
 
 	testCases := []struct {
 		name          string
@@ -59,6 +61,7 @@ func TestGetAddresses(t *testing.T) {
 				require.ErrorIs(t, err, testCase.wantError)
 				require.ErrorContains(t, err, "getting interfaces")
 				require.Nil(t, addresses)
+
 				return
 			}
 
@@ -71,7 +74,7 @@ func TestGetAddresses(t *testing.T) {
 func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	interfacesError := errors.New("interfaces unavailable")
+	interfacesError := errInterfacesUnavailable
 
 	testCases := []struct {
 		name          string
@@ -113,6 +116,7 @@ func TestGetNames(t *testing.T) {
 				require.ErrorIs(t, err, testCase.wantError)
 				require.ErrorContains(t, err, "getting interfaces")
 				require.Nil(t, names)
+
 				return
 			}
 
