@@ -18,10 +18,10 @@ func (f *Factory) Run(ctx context.Context) error {
 	workers := append([]func(context.Context) error(nil), f.workers...)
 	f.guard.Unlock()
 
-	inner, stop := context.WithCancel(ctx)
-	defer stop()
+	innerCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	failures := make(chan error, 1)
+	failures := make(chan error)
 
 	var crew sync.WaitGroup
 
@@ -33,10 +33,10 @@ func (f *Factory) Run(ctx context.Context) error {
 		go func() {
 			defer crew.Done()
 
-			if err := worker(inner); err != nil {
+			if err := worker(innerCtx); err != nil {
 				select {
 				case failures <- err:
-				default:
+				case <-innerCtx.Done():
 				}
 			}
 		}()
@@ -49,7 +49,7 @@ func (f *Factory) Run(ctx context.Context) error {
 	case outcome = <-failures:
 	}
 
-	stop()
+	cancel()
 	close(f.halt)
 	crew.Wait()
 	f.closeWires()

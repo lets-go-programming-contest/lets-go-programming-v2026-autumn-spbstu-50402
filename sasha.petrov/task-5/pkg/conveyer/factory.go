@@ -29,11 +29,13 @@ func New(size int) *Factory {
 		size = 0
 	}
 
-	pipe := new(Factory)
-
-	pipe.capacity = size
-	pipe.wires = make(map[string]chan string)
-	pipe.halt = make(chan struct{})
-
-	return pipe
+	return &Factory{
+		capacity:  size,
+		guard:     sync.RWMutex{},
+		wires:     make(map[string]chan string),
+		workers:   []func(context.Context) error{},
+		halt:      make(chan struct{}),
+		sendGuard: sync.RWMutex{},
+		launched:  false,
+	}
 }
