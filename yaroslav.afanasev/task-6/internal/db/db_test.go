@@ -1,4 +1,4 @@
-package db
+package db //nolint:testpackage
 
 import (
 	"database/sql"

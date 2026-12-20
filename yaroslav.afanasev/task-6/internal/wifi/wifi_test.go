@@ -1,4 +1,4 @@
-package wifi
+package wifi //nolint:testpackage
 
 import (
 	"errors"
