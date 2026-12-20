@@ -71,7 +71,7 @@ type mockConstructorTestingTNewMockWiFiHandle interface {
 }
 
 // NewMockWiFiHandle creates a new instance of MockWiFiHandle. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
-func NewMockWiFiHandle(t mockConstructorTestingTNewMockWiFiHandle) *MockWiFiHandle {
+func NewMockWiFiHandle(t mockConstructorTestingTNewMockWiFiHandle) *MockWiFiHandle { //nolint:ireturn
 	mock := &MockWiFiHandle{}
 	mock.Mock.Test(t)
 
