@@ -97,7 +97,6 @@ func (c *Conveyer) RegisterSeparator(
 	c.handlers = append(c.handlers, separator)
 }
 
-// Run - main logic.
 func (c *Conveyer) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
