@@ -3,6 +3,7 @@ module github.com/Jaroslaw-super1/task-6
 go 1.22.7
 
 require (
+	github.com/DATA-DOG/go-sqlmock v1.5.2
 	github.com/mdlayher/wifi v0.3.1
 	github.com/stretchr/testify v1.12.1
 )
