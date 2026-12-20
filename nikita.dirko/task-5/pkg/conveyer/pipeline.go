@@ -11,91 +11,145 @@ const Undefined = "undefined"
 var (
 	errChanNotFound    = errors.New("chan not found")
 	errConveyerStopped = errors.New("conveyer stopped")
+	errNilContext      = errors.New("nil context")
 )
 
 type handlerFunc func(context.Context) error
 
 type Pipeline struct {
-	size int
-
-	mu       sync.RWMutex
-	channels map[string]chan string
-	handlers []handlerFunc
-
-	stop     chan struct{}
-	stopOnce sync.Once
+	size       int
+	mu         sync.RWMutex
+	channels   map[string]chan string
+	handlers   []handlerFunc
+	runStarted bool
+	runDone    chan struct{}
+	runErr     error
+	sendMu     sync.RWMutex
+	stop       chan struct{}
+	stopOnce   sync.Once
 }
 
 func New(size int) *Pipeline {
+	if size < 0 {
+		size = 0
+	}
+
 	return &Pipeline{
-		size:     size,
-		mu:       sync.RWMutex{},
-		channels: make(map[string]chan string),
-		handlers: nil,
-		stop:     make(chan struct{}),
-		stopOnce: sync.Once{},
+		size:       size,
+		mu:         sync.RWMutex{},
+		channels:   make(map[string]chan string),
+		handlers:   []handlerFunc{},
+		runStarted: false,
+		runDone:    make(chan struct{}),
+		runErr:     nil,
+		sendMu:     sync.RWMutex{},
+		stop:       make(chan struct{}),
+		stopOnce:   sync.Once{},
 	}
 }
 
-func (p *Pipeline) RegisterDecorator(
-	handler func(ctx context.Context, input chan string, output chan string) error, input string, output string,
-) {
-	inputChannel := p.getOrCreate(input)
-	out := p.getOrCreate(output)
+type decoratorFunc func(ctx context.Context, input chan string, output chan string) error
 
-	p.register(
-		func(ctx context.Context) error {
-			return handler(ctx, inputChannel, out)
+func (p *Pipeline) RegisterDecorator(handler decoratorFunc, input string, output string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.runStarted {
+		return
+	}
+
+	inputChannel := p.getOrCreateLocked(input)
+	outputChannel := p.getOrCreateLocked(output)
+
+	p.handlers = append(
+		p.handlers, func(ctx context.Context) error {
+			return handler(ctx, inputChannel, outputChannel)
 		},
 	)
 }
 
-func (p *Pipeline) RegisterMultiplexer(
-	handler func(
-		ctx context.Context, inputs []chan string, output chan string,
-	) error, inputs []string, output string,
-) {
+type multiplexerFunc func(ctx context.Context, input []chan string, output chan string) error
+
+func (p *Pipeline) RegisterMultiplexer(handler multiplexerFunc, inputs []string, output string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.runStarted {
+		return
+	}
+
 	inputChannels := make([]chan string, 0, len(inputs))
-
 	for _, input := range inputs {
-		inputChannels = append(inputChannels, p.getOrCreate(input))
+		inputChannels = append(inputChannels, p.getOrCreateLocked(input))
 	}
 
-	out := p.getOrCreate(output)
-
-	p.register(
-		func(ctx context.Context) error {
-			return handler(ctx, inputChannels, out)
+	outputChannel := p.getOrCreateLocked(output)
+	p.handlers = append(
+		p.handlers, func(ctx context.Context) error {
+			return handler(ctx, inputChannels, outputChannel)
 		},
 	)
 }
 
-func (p *Pipeline) RegisterSeparator(
-	handler func(ctx context.Context, input chan string, outputs []chan string) error, input string, outputs []string,
-) {
-	inputChannel := p.getOrCreate(input)
+type separatorFunc func(ctx context.Context, input chan string, outputs []chan string) error
 
-	out := make([]chan string, 0, len(outputs))
+func (p *Pipeline) RegisterSeparator(handler separatorFunc, input string, outputs []string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.runStarted {
+		return
+	}
+
+	inputChannel := p.getOrCreateLocked(input)
+	outputChannels := make([]chan string, 0, len(outputs))
 
 	for _, output := range outputs {
-		out = append(out, p.getOrCreate(output))
+		outputChannels = append(outputChannels, p.getOrCreateLocked(output))
 	}
 
-	p.register(
-		func(ctx context.Context) error {
-			return handler(ctx, inputChannel, out)
+	p.handlers = append(
+		p.handlers, func(ctx context.Context) error {
+			return handler(ctx, inputChannel, outputChannels)
 		},
 	)
 }
 
 func (p *Pipeline) Run(ctx context.Context) error {
+	if ctx == nil {
+		return errNilContext
+	}
+
+	p.mu.Lock()
+	if p.runStarted {
+		done := p.runDone
+		p.mu.Unlock()
+
+		<-done
+
+		p.mu.RLock()
+		err := p.runErr
+		p.mu.RUnlock()
+
+		return err
+	}
+
+	p.runStarted = true
+	p.mu.Unlock()
+
+	runErr := p.run(ctx, p.handlers)
+
+	p.mu.Lock()
+	p.runErr = runErr
+	close(p.runDone)
+	p.mu.Unlock()
+
+	return runErr
+}
+
+func (p *Pipeline) run(ctx context.Context, handlers []handlerFunc) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-
-	p.mu.RLock()
-	handlers := make([]handlerFunc, len(p.handlers))
-	copy(handlers, p.handlers)
-	p.mu.RUnlock()
 
 	errs := make(chan error, len(handlers))
 
@@ -114,14 +168,12 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	}
 
 	var runErr error
-
 	select {
 	case <-ctx.Done():
 	case runErr = <-errs:
 	}
 
 	cancel()
-
 	p.stopOnce.Do(
 		func() {
 			close(p.stop)
@@ -129,17 +181,27 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	)
 
 	waitGroup.Wait()
-
-	p.mu.Lock()
-	for _, ch := range p.channels {
-		closeSafely(ch)
-	}
-	p.mu.Unlock()
+	p.closeChannels()
 
 	return runErr
 }
 
-func (p *Pipeline) Send(input string, data string) (err error) {
+func (p *Pipeline) closeChannels() {
+	p.sendMu.Lock()
+	defer p.sendMu.Unlock()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	for _, channel := range p.channels {
+		close(channel)
+	}
+}
+
+func (p *Pipeline) Send(input string, data string) error {
+	p.sendMu.RLock()
+	defer p.sendMu.RUnlock()
+
 	channel, found := p.lookup(input)
 	if !found {
 		return errChanNotFound
@@ -150,12 +212,6 @@ func (p *Pipeline) Send(input string, data string) (err error) {
 		return errConveyerStopped
 	default:
 	}
-
-	defer func() {
-		if recover() != nil {
-			err = errConveyerStopped
-		}
-	}()
 
 	select {
 	case channel <- data:
@@ -179,40 +235,22 @@ func (p *Pipeline) Recv(output string) (string, error) {
 	return data, nil
 }
 
-func (p *Pipeline) getOrCreate(name string) chan string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	if ch, ok := p.channels[name]; ok {
-		return ch
+func (p *Pipeline) getOrCreateLocked(name string) chan string {
+	if channel, ok := p.channels[name]; ok {
+		return channel
 	}
 
-	ch := make(chan string, p.size)
-	p.channels[name] = ch
+	channel := make(chan string, p.size)
+	p.channels[name] = channel
 
-	return ch
-}
-
-func (p *Pipeline) register(handler handlerFunc) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
-	p.handlers = append(p.handlers, handler)
+	return channel
 }
 
 func (p *Pipeline) lookup(name string) (chan string, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 
-	ch, ok := p.channels[name]
+	channel, ok := p.channels[name]
 
-	return ch, ok
-}
-
-func closeSafely(ch chan string) {
-	defer func() {
-		_ = recover()
-	}()
-
-	close(ch)
+	return channel, ok
 }
