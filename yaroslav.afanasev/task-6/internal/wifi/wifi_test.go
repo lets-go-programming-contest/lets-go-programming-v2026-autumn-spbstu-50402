@@ -10,7 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var errInterfacesFailed = errors.New("interfaces failed")
+
 func TestNew(t *testing.T) {
+	t.Parallel()
+
 	handle := NewMockWiFiHandle(t)
 
 	service := New(handle)
@@ -19,10 +23,14 @@ func TestNew(t *testing.T) {
 }
 
 func TestWiFiService_GetAddresses(t *testing.T) {
+	t.Parallel()
+
 	addr1 := net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}
 	addr2 := net.HardwareAddr{0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb}
 
 	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
@@ -39,6 +47,8 @@ func TestWiFiService_GetAddresses(t *testing.T) {
 	})
 
 	t.Run("empty interfaces", func(t *testing.T) {
+		t.Parallel()
+
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
@@ -52,25 +62,29 @@ func TestWiFiService_GetAddresses(t *testing.T) {
 	})
 
 	t.Run("interfaces error", func(t *testing.T) {
-		wantErr := errors.New("interfaces failed")
+		t.Parallel()
 
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
-			Return(nil, wantErr).
+			Return(nil, errInterfacesFailed).
 			Once()
 
 		got, err := New(handle).GetAddresses()
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errInterfacesFailed)
 		assert.Contains(t, err.Error(), "getting interfaces")
 	})
 }
 
 func TestWiFiService_GetNames(t *testing.T) {
+	t.Parallel()
+
 	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
@@ -87,6 +101,8 @@ func TestWiFiService_GetNames(t *testing.T) {
 	})
 
 	t.Run("empty interfaces", func(t *testing.T) {
+		t.Parallel()
+
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
@@ -100,19 +116,19 @@ func TestWiFiService_GetNames(t *testing.T) {
 	})
 
 	t.Run("interfaces error", func(t *testing.T) {
-		wantErr := errors.New("interfaces failed")
+		t.Parallel()
 
 		handle := NewMockWiFiHandle(t)
 		handle.EXPECT().
 			Interfaces().
-			Return(nil, wantErr).
+			Return(nil, errInterfacesFailed).
 			Once()
 
 		got, err := New(handle).GetNames()
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errInterfacesFailed)
 		assert.Contains(t, err.Error(), "getting interfaces")
 	})
 }

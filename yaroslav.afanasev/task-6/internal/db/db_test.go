@@ -11,6 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+var (
+	errQueryFailed = errors.New("query failed")
+	errRowsFailed  = errors.New("rows failed")
+)
+
 func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 	t.Helper()
 
@@ -25,6 +30,8 @@ func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
 }
 
 func TestNew(t *testing.T) {
+	t.Parallel()
+
 	db, _ := newMockDB(t)
 
 	service := New(db)
@@ -33,9 +40,13 @@ func TestNew(t *testing.T) {
 }
 
 func TestDBService_GetNames(t *testing.T) {
+	t.Parallel()
+
 	const query = "SELECT name FROM users"
 
 	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
 		rows := sqlmock.NewRows([]string{"name"}).
@@ -53,6 +64,8 @@ func TestDBService_GetNames(t *testing.T) {
 	})
 
 	t.Run("empty result", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
 		rows := sqlmock.NewRows([]string{"name"})
@@ -68,25 +81,27 @@ func TestDBService_GetNames(t *testing.T) {
 	})
 
 	t.Run("query error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
-		wantErr := errors.New("query failed")
 
 		mock.ExpectQuery(regexp.QuoteMeta(query)).
-			WillReturnError(wantErr)
+			WillReturnError(errQueryFailed)
 
 		got, err := New(db).GetNames()
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errQueryFailed)
 		assert.Contains(t, err.Error(), "db query")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("scan error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
-		// NULL нельзя отсканировать в string — получаем ошибку Scan.
 		rows := sqlmock.NewRows([]string{"name"}).
 			AddRow(nil)
 
@@ -102,13 +117,14 @@ func TestDBService_GetNames(t *testing.T) {
 	})
 
 	t.Run("rows error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
-		wantErr := errors.New("rows failed")
 
 		rows := sqlmock.NewRows([]string{"name"}).
 			AddRow("Alice").
 			AddRow("Bob").
-			RowError(1, wantErr)
+			RowError(1, errRowsFailed)
 
 		mock.ExpectQuery(regexp.QuoteMeta(query)).
 			WillReturnRows(rows)
@@ -117,16 +133,20 @@ func TestDBService_GetNames(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errRowsFailed)
 		assert.Contains(t, err.Error(), "rows error")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 }
 
 func TestDBService_GetUniqueNames(t *testing.T) {
+	t.Parallel()
+
 	const query = "SELECT DISTINCT name FROM users"
 
 	t.Run("success", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
 		rows := sqlmock.NewRows([]string{"name"}).
@@ -144,6 +164,8 @@ func TestDBService_GetUniqueNames(t *testing.T) {
 	})
 
 	t.Run("empty result", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
 		rows := sqlmock.NewRows([]string{"name"})
@@ -159,22 +181,25 @@ func TestDBService_GetUniqueNames(t *testing.T) {
 	})
 
 	t.Run("query error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
-		wantErr := errors.New("query failed")
 
 		mock.ExpectQuery(regexp.QuoteMeta(query)).
-			WillReturnError(wantErr)
+			WillReturnError(errQueryFailed)
 
 		got, err := New(db).GetUniqueNames()
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errQueryFailed)
 		assert.Contains(t, err.Error(), "db query")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
 	t.Run("scan error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
 
 		rows := sqlmock.NewRows([]string{"name"}).
@@ -192,13 +217,14 @@ func TestDBService_GetUniqueNames(t *testing.T) {
 	})
 
 	t.Run("rows error", func(t *testing.T) {
+		t.Parallel()
+
 		db, mock := newMockDB(t)
-		wantErr := errors.New("rows failed")
 
 		rows := sqlmock.NewRows([]string{"name"}).
 			AddRow("Alice").
 			AddRow("Bob").
-			RowError(1, wantErr)
+			RowError(1, errRowsFailed)
 
 		mock.ExpectQuery(regexp.QuoteMeta(query)).
 			WillReturnRows(rows)
@@ -207,7 +233,7 @@ func TestDBService_GetUniqueNames(t *testing.T) {
 
 		require.Error(t, err)
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, wantErr)
+		require.ErrorIs(t, err, errRowsFailed)
 		assert.Contains(t, err.Error(), "rows error")
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
