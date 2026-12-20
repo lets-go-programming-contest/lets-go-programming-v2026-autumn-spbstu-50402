@@ -16,7 +16,7 @@ var (
 	errRowsFailed  = errors.New("rows failed")
 )
 
-func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) {
+func newMockDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock) { //nolint:ireturn
 	t.Helper()
 
 	db, mock, err := sqlmock.New()
