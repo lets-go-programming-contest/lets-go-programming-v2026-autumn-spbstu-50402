@@ -9,6 +9,12 @@ import (
 
 var errCannotBeDecorated = errors.New("can't be decorated")
 
+const (
+	noDecorator   = "no decorator"
+	decorPrefix   = "decorated: "
+	noMultiplexer = "no multiplexer"
+)
+
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
 		select {
@@ -19,12 +25,12 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 				return nil
 			}
 
-			if strings.Contains(data, "no decorator") {
+			if strings.Contains(data, noDecorator) {
 				return errCannotBeDecorated
 			}
 
-			if !strings.HasPrefix(data, "decorated: ") {
-				data = "decorated: " + data
+			if !strings.HasPrefix(data, decorPrefix) {
+				data = decorPrefix + data
 			}
 
 			select {
@@ -66,18 +72,22 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
 	cases := make([]reflect.SelectCase, 0, len(inputs)+1)
-	cases = append(cases, reflect.SelectCase{
-		Dir:  reflect.SelectRecv,
-		Chan: reflect.ValueOf(ctx.Done()),
-		Send: reflect.Value{},
-	})
+	cases = append(
+		cases, reflect.SelectCase{
+			Dir:  reflect.SelectRecv,
+			Chan: reflect.ValueOf(ctx.Done()),
+			Send: reflect.Value{},
+		},
+	)
 
 	for _, input := range inputs {
-		cases = append(cases, reflect.SelectCase{
-			Dir:  reflect.SelectRecv,
-			Chan: reflect.ValueOf(input),
-			Send: reflect.Value{},
-		})
+		cases = append(
+			cases, reflect.SelectCase{
+				Dir:  reflect.SelectRecv,
+				Chan: reflect.ValueOf(input),
+				Send: reflect.Value{},
+			},
+		)
 	}
 
 	for len(cases) > 1 {
@@ -92,7 +102,7 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 			continue
 		}
 
-		if strings.Contains(value.String(), "no multiplexer") {
+		if strings.Contains(value.String(), noMultiplexer) {
 			continue
 		}
 
