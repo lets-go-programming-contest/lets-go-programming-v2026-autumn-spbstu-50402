@@ -6,6 +6,8 @@ import (
 	"sync"
 )
 
+const undefinedValue = "undefined"
+
 var (
 	errChanNotFound    = errors.New("chan not found")
 	errConveyerStopped = errors.New("conveyer stopped")
@@ -48,11 +50,11 @@ func (c *Conveyer) RegisterDecorator(
 	input string,
 	output string,
 ) {
-	decorator := &Decorator{
-		input:  c.getOrCreateChannel(input),
-		output: c.getOrCreateChannel(output),
-		fn:     handlerFunc,
-	}
+	decorator := newDecorator(
+		handlerFunc,
+		c.getOrCreateChannel(input),
+		c.getOrCreateChannel(output),
+	)
 
 	c.handlers = append(c.handlers, decorator)
 }
@@ -67,11 +69,11 @@ func (c *Conveyer) RegisterMultiplexer(
 		inputChannels[i] = c.getOrCreateChannel(name)
 	}
 
-	multiplexer := &Multiplexer{
-		inputs: inputChannels,
-		output: c.getOrCreateChannel(output),
-		fn:     handlerFunc,
-	}
+	multiplexer := newMultiplexer(
+		handlerFunc,
+		inputChannels,
+		c.getOrCreateChannel(output),
+	)
 
 	c.handlers = append(c.handlers, multiplexer)
 }
@@ -86,11 +88,11 @@ func (c *Conveyer) RegisterSeparator(
 		outputChannels[i] = c.getOrCreateChannel(name)
 	}
 
-	separator := &Separator{
-		input:   c.getOrCreateChannel(input),
-		outputs: outputChannels,
-		fn:      handlerFunc,
-	}
+	separator := newSeparator(
+		handlerFunc,
+		c.getOrCreateChannel(input),
+		outputChannels,
+	)
 
 	c.handlers = append(c.handlers, separator)
 }
@@ -171,7 +173,7 @@ func (c *Conveyer) Recv(output string) (string, error) {
 
 	data, received := <-channel
 	if !received {
-		return "undefined", nil
+		return undefinedValue, nil
 	}
 
 	return data, nil
