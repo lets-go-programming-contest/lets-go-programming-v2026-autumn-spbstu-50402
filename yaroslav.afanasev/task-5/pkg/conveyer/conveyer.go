@@ -172,7 +172,12 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	run := &execution{cancel: cancel}
+	run := &execution{
+		cancel:    cancel,
+		waitGroup: sync.WaitGroup{},
+		errOnce:   sync.Once{},
+		err:       nil,
+	}
 
 	for _, handler := range c.buildHandlers(runCtx) {
 		run.start(handler)
