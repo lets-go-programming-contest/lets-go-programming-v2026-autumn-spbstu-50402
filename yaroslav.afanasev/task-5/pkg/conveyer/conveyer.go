@@ -78,25 +78,31 @@ func New(size int) *Conveyer {
 	}
 
 	return &Conveyer{
-		size:  size,
-		chans: make(map[string]chan string),
-		done:  make(chan struct{}),
+		size:     size,
+		mu:       sync.RWMutex{},
+		chans:    make(map[string]chan string),
+		handlers: nil,
+		done:     make(chan struct{}),
+		stopped:  false,
+		closed:   false,
+		started:  false,
 	}
 }
 
-func (c *Conveyer) register(fn handlerFunc, inputs, outputs []string) {
+func (c *Conveyer) register(handler handlerFunc, inputs, outputs []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	for _, id := range inputs {
 		c.ensureChanLocked(id)
 	}
+
 	for _, id := range outputs {
 		c.ensureChanLocked(id)
 	}
 
 	c.handlers = append(c.handlers, handlerEntry{
-		fn:      fn,
+		fn:      handler,
 		inputs:  append([]string(nil), inputs...),
 		outputs: append([]string(nil), outputs...),
 	})
@@ -106,6 +112,7 @@ func (c *Conveyer) ensureChanLocked(channelID string) {
 	if _, exists := c.chans[channelID]; exists {
 		return
 	}
+
 	c.chans[channelID] = make(chan string, c.size)
 }
 
@@ -155,8 +162,10 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.mu.Lock()
 	if c.started {
 		c.mu.Unlock()
+
 		return ErrAlreadyStarted
 	}
+
 	c.started = true
 	c.mu.Unlock()
 
@@ -189,19 +198,21 @@ func (c *Conveyer) buildHandlers(runCtx context.Context) []func() error {
 	}
 
 	handlers := make([]func() error, 0, len(c.handlers))
-	for _, h := range c.handlers {
-		inputs := make([]chan string, len(h.inputs))
-		for i, id := range h.inputs {
+	for _, entry := range c.handlers {
+		inputs := make([]chan string, len(entry.inputs))
+		for i, id := range entry.inputs {
 			inputs[i] = channels[id]
 		}
-		outputs := make([]chan string, len(h.outputs))
-		for i, id := range h.outputs {
+
+		outputs := make([]chan string, len(entry.outputs))
+		for i, id := range entry.outputs {
 			outputs[i] = channels[id]
 		}
 
-		fn := h.fn
+		handler := entry.fn
+
 		handlers = append(handlers, func() error {
-			return fn(runCtx, inputs, outputs)
+			return handler(runCtx, inputs, outputs)
 		})
 	}
 
@@ -216,6 +227,7 @@ func (c *Conveyer) Send(input string, data string) error {
 	if !exists {
 		return &chanNotFoundError{id: input}
 	}
+
 	if c.stopped {
 		return ErrConveyerStopped
 	}
