@@ -15,24 +15,28 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 		go func() {
 			defer workers.Done()
 
-			for {
-				value, ok := receive(ctx, input)
-				if !ok {
-					return
-				}
-
-				if strings.Contains(value, "no multiplexer") {
-					continue
-				}
-
-				if !send(ctx, output, value) {
-					return
-				}
-			}
+			forwardInput(ctx, input, output)
 		}()
 	}
 
 	workers.Wait()
 
 	return nil
+}
+
+func forwardInput(ctx context.Context, input <-chan string, output chan<- string) {
+	for {
+		value, ok := receive(ctx, input)
+		if !ok {
+			return
+		}
+
+		if strings.Contains(value, "no multiplexer") {
+			continue
+		}
+
+		if !send(ctx, output, value) {
+			return
+		}
+	}
 }
