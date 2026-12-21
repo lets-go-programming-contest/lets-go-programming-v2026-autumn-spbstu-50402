@@ -1,5 +1,7 @@
 package wifi_test
 
+//go:generate mockery
+
 import (
 	"bytes"
 	"errors"
