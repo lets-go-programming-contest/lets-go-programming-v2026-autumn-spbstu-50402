@@ -4,14 +4,19 @@ import (
 	"errors"
 	"context"
 	"strings"
+	"sync"
 )
 
 const (
 	noDecorator = "no decorator"
 	decorated = "decorated: "
+	noMultiplexer = "no multiplexer"
 )
 
-var errorCannotBeDecorated = errors.New("can't be decorated")
+var (
+	errorCannotBeDecorated = errors.New("can't be decorated")
+	errorNoChannels = errors.New("channels not provided")
+)
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	defer close(output)
@@ -40,4 +45,43 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 		}
 	}
+}
+
+func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
+	if len(inputs) == 0 {
+		return errorNoChannels
+	}
+
+	defer close(output)
+
+	var wg sync.WaitGroup
+	for _, in := range input {
+		wg.Add(1)
+		go func(input chan string) {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case item, ok := <- input:
+					if !ok {
+						return
+					}
+
+					if strings.Contains(item, noMultiplexer) {
+						continue
+					}
+
+					select {
+					case <-ctx.Done():
+						return
+					case output <- item:
+					}
+				}
+			}
+		}(in)
+	}
+
+	wg.Wait()
+	return nil
 }
