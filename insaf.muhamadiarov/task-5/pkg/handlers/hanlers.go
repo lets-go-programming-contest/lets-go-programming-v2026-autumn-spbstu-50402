@@ -85,3 +85,35 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	wg.Wait()
 	return nil
 }
+
+func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
+	if len(outputs) == 0 {
+		return errorNoChannels
+	}
+
+	defer func() {
+		for _, out := range outputs {
+			close(out)
+		}
+	}()
+
+	i := 0
+	for {
+		select{
+		case <-ctx.Done():
+			return nil
+		case item, ok := <-input:
+			if !ok {
+				return nil
+			}
+
+			out := outputs[i % len(outputs)]
+			i++
+			select {
+			case <-ctx.Done():
+				return nil
+			case out <- item:
+			}
+		}
+	}
+}
