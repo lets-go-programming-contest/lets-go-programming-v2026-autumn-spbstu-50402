@@ -30,7 +30,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 				return nil
 			}
 
-			if !strings.Contains(item, noDecorator) {
+			if strings.Contains(item, noDecorator) {
 				return errCannotBeDecorated
 			}
 
@@ -40,8 +40,8 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 
 			select {
 			case <-ctx.Done():
-			default:
-				output <- item
+				return nil
+			case output <- item:
 			}
 		}
 	}

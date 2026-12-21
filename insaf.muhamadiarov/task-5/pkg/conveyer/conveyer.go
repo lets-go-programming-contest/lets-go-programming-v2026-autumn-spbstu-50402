@@ -13,7 +13,7 @@ type (
 	Handler     func(ctx context.Context) error
 )
 
-var ErrNoChannel = errors.New("channel not found")
+var ErrNoChannel = errors.New("chan not found")
 
 type Conveyer struct {
 	size     int
@@ -113,7 +113,7 @@ func (c *Conveyer) Recv(output string) (string, error) {
 
 	v, ok := <-ch
 	if !ok {
-		return "", nil
+		return "undefined", nil
 	}
 
 	return v, nil
