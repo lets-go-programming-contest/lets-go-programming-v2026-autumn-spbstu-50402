@@ -112,6 +112,7 @@ func runGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBServ
 
 			td := newTestDB(t)
 			expectation := td.mock.ExpectQuery(queryPattern)
+
 			if test.queryErr != nil {
 				expectation.WillReturnError(test.queryErr)
 			} else {
@@ -122,9 +123,11 @@ func runGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBServ
 
 			if test.wantErr != nil || test.wantErrContains != "" {
 				require.Error(t, err)
+
 				if test.wantErr != nil {
 					require.ErrorIs(t, err, test.wantErr)
 				}
+
 				if test.wantErrContains != "" {
 					require.ErrorContains(t, err, test.wantErrContains)
 				}

@@ -14,9 +14,11 @@ import (
 	wifisvc "github.com/Alastor20/task-6/internal/wifi"
 )
 
+const errMessage = "getting interfaces: "
+
 var (
-	errMessage     = "getting interfaces: "
-	errInterfaces  = errors.New("alas")
+	errInterfaces = errors.New("alas")
+	//nolint:gochecknoglobals
 	testInterfaces = []*wifi.Interface{
 		{Name: "wlan0", HardwareAddr: net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x55}},
 		{Name: "wlan1", HardwareAddr: net.HardwareAddr{0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb}},
@@ -71,6 +73,7 @@ func TestGetAddresses(t *testing.T) {
 					require.ErrorIs(t, err, test.wantErr)
 					require.ErrorContains(t, err, errMessage)
 					assert.Nil(t, got)
+
 					return
 				}
 
@@ -126,6 +129,7 @@ func TestGetNames(t *testing.T) {
 					require.ErrorIs(t, err, test.wantErr)
 					require.ErrorContains(t, err, errMessage)
 					assert.Nil(t, got)
+
 					return
 				}
 
