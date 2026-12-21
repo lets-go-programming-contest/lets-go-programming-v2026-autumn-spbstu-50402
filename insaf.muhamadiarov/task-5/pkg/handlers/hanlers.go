@@ -14,8 +14,8 @@ const (
 )
 
 var (
-	errorCannotBeDecorated = errors.New("can't be decorated")
-	errorNoChannels        = errors.New("channels not provided")
+	errCannotBeDecorated = errors.New("can't be decorated")
+	errNoChannels        = errors.New("channels not provided")
 )
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
@@ -31,7 +31,7 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			}
 
 			if !strings.Contains(item, noDecorator) {
-				return errorCannotBeDecorated
+				return errCannotBeDecorated
 			}
 
 			if !strings.HasPrefix(item, decorated) {
@@ -49,21 +49,24 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
 	if len(inputs) == 0 {
-		return errorNoChannels
+		return errNoChannels
 	}
 
 	defer close(output)
 
-	var wg sync.WaitGroup
-	for _, in := range inputs {
-		wg.Add(1)
-		go func(input chan string) {
-			defer wg.Done()
+	var waitGroup sync.WaitGroup
+
+	for _, inputChannel := range inputs {
+		waitGroup.Add(1)
+
+		go func(channel chan string) {
+			defer waitGroup.Done()
+
 			for {
 				select {
 				case <-ctx.Done():
 					return
-				case item, ok := <-input:
+				case item, ok := <-channel:
 					if !ok {
 						return
 					}
@@ -79,16 +82,17 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 					}
 				}
 			}
-		}(in)
+		}(inputChannel)
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
+
 	return nil
 }
 
 func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
 	if len(outputs) == 0 {
-		return errorNoChannels
+		return errNoChannels
 	}
 
 	defer func() {
@@ -97,7 +101,8 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 		}
 	}()
 
-	i := 0
+	index := 0
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -107,8 +112,9 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 				return nil
 			}
 
-			out := outputs[i%len(outputs)]
-			i++
+			out := outputs[index%len(outputs)]
+			index++
+
 			select {
 			case <-ctx.Done():
 				return nil

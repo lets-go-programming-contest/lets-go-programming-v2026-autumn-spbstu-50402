@@ -13,7 +13,7 @@ type (
 	Handler     func(ctx context.Context) error
 )
 
-var ErrorNoChannel = errors.New("channel not found")
+var ErrNoChannel = errors.New("channel not found")
 
 type Conveyer struct {
 	size     int
@@ -26,6 +26,8 @@ func New(size int) *Conveyer {
 	return &Conveyer{
 		size:     size,
 		channels: make(map[string]chan string),
+		mtx:      sync.RWMutex{},
+		handlers: []Handler{},
 	}
 }
 
@@ -88,24 +90,29 @@ func (c *Conveyer) addHandler(handler Handler) {
 func (c *Conveyer) Channel(name string) chan string {
 	c.mtx.RLock()
 	defer c.mtx.RUnlock()
+
 	return c.channels[name]
 }
 
 func (c *Conveyer) Send(name string, value string) error {
 	ch := c.Channel(name)
 	if ch == nil {
-		return ErrorNoChannel
+		return ErrNoChannel
 	}
+
 	ch <- value
+
 	return nil
 }
 
 func (c *Conveyer) Recv(name string) (string, bool, error) {
 	ch := c.Channel(name)
 	if ch == nil {
-		return "", false, ErrorNoChannel
+		return "", false, ErrNoChannel
 	}
+
 	v, ok := <-ch
+
 	return v, ok, nil
 }
 
@@ -116,25 +123,29 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	c.mtx.RUnlock()
 
 	var (
-		wg       sync.WaitGroup
-		errMtx   sync.Mutex
-		firstErr error
+		waitGroup sync.WaitGroup
+		errMtx    sync.Mutex
+		firstErr  error
 	)
 
-	for _, h := range handlers {
-		wg.Add(1)
+	for _, task := range handlers {
+		waitGroup.Add(1)
+
 		go func(handler Handler) {
-			defer wg.Done()
+			defer waitGroup.Done()
+
 			if err := handler(ctx); err != nil {
 				errMtx.Lock()
 				if firstErr == nil {
 					firstErr = err
 				}
+
 				errMtx.Unlock()
 			}
-		}(h)
+		}(task)
 	}
 
-	wg.Wait()
+	waitGroup.Wait()
+
 	return firstErr
 }
