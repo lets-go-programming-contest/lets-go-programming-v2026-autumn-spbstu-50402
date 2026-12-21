@@ -3,11 +3,17 @@ package db_test
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/L1sa620/task-6/internal/db"
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	namesQuery       = "SELECT name FROM users"
+	uniqueNamesQuery = "SELECT DISTINCT name FROM users"
 )
 
 var (
@@ -16,13 +22,154 @@ var (
 	errClose     = errors.New("failed to close rows")
 )
 
-type fixture struct {
-	conn    *sql.DB
-	service db.DBService
-	mock    sqlmock.Sqlmock
+type namesCase struct {
+	name       string
+	rows       *sqlmock.Rows
+	queryErr   error
+	want       []string
+	wantPrefix string
+	wantCause  error
 }
 
-func newFixture(t *testing.T) fixture {
+func casesCommonNames() []namesCase {
+	return []namesCase{
+		{
+			name: "preserve_name_values",
+			rows: sqlmock.NewRows([]string{"name"}).AddRow("").AddRow("  Ada  ").AddRow([]byte("София")),
+			want: []string{"", "  Ada  ", "София"},
+		},
+		{
+			name:       "query_error",
+			queryErr:   errQuery,
+			wantPrefix: "db query:",
+			wantCause:  errQuery,
+		},
+		{
+			name:       "scan_error",
+			rows:       sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil),
+			wantPrefix: "rows scanning:",
+		},
+		{
+			name:       "iteration_error",
+			rows:       sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow("Zoe").RowError(1, errIteration),
+			wantPrefix: "rows error:",
+			wantCause:  errIteration,
+		},
+		{
+			name:       "close_error_after_last_row",
+			rows:       sqlmock.NewRows([]string{"name"}).AddRow("Ada").CloseError(errClose),
+			wantPrefix: "rows error:",
+			wantCause:  errClose,
+		},
+	}
+}
+
+func casesGetNames() []namesCase {
+	return append(casesCommonNames(), namesCase{
+		name: "keep_duplicates",
+		rows: sqlmock.NewRows([]string{"name"}).AddRow("Zoe").AddRow("Ada").AddRow("Zoe"),
+		want: []string{"Zoe", "Ada", "Zoe"},
+	})
+}
+
+func casesGetUniqueNames() []namesCase {
+	return append(casesCommonNames(), namesCase{
+		name: "distinct_names_in_query_order",
+		rows: sqlmock.NewRows([]string{"name"}).AddRow("Zoe").AddRow("Ada"),
+		want: []string{"Zoe", "Ada"},
+	})
+}
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	conn := new(sql.DB)
+	service := db.New(conn)
+	require.Same(t, conn, service.DB)
+}
+
+func TestGetNames(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range casesGetNames() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := helperDB(t, namesQuery, tc.queryErr, tc.rows)
+			got, err := service.GetNames()
+			helperCheckNames(t, tc, got, err)
+		})
+	}
+}
+
+func TestGetUniqueNames(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range casesGetUniqueNames() {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			service := helperDB(t, uniqueNamesQuery, tc.queryErr, tc.rows)
+			got, err := service.GetUniqueNames()
+			helperCheckNames(t, tc, got, err)
+		})
+	}
+}
+
+func TestGetNamesEmpty(t *testing.T) {
+	t.Parallel()
+
+	service := helperDB(t, namesQuery, nil, sqlmock.NewRows([]string{"name"}))
+	got, err := service.GetNames()
+	require.NoError(t, err)
+	require.Nil(t, got)
+}
+
+func TestGetUniqueNamesEmpty(t *testing.T) {
+	t.Parallel()
+
+	service := helperDB(t, uniqueNamesQuery, nil, sqlmock.NewRows([]string{"name"}))
+	got, err := service.GetUniqueNames()
+	require.NoError(t, err)
+	require.Nil(t, got)
+}
+
+func TestGetNamesAfterScanError(t *testing.T) {
+	t.Parallel()
+
+	service := helperDBForRetry(t, namesQuery)
+	got, err := service.GetNames()
+	require.ErrorContains(t, err, "rows scanning:")
+	require.Nil(t, got)
+
+	got, err = service.GetNames()
+	require.NoError(t, err)
+	require.Equal(t, []string{"Grace"}, got)
+}
+
+func TestGetUniqueNamesAfterScanError(t *testing.T) {
+	t.Parallel()
+
+	service := helperDBForRetry(t, uniqueNamesQuery)
+	got, err := service.GetUniqueNames()
+	require.ErrorContains(t, err, "rows scanning:")
+	require.Nil(t, got)
+
+	got, err = service.GetUniqueNames()
+	require.NoError(t, err)
+	require.Equal(t, []string{"Grace"}, got)
+}
+
+func helperDBForRetry(t *testing.T, query string) db.DBService {
+	t.Helper()
+
+	broken := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil).AddRow("Zoe")
+	fresh := sqlmock.NewRows([]string{"name"}).AddRow("Grace")
+
+	return helperDB(t, query, nil, broken, fresh)
+}
+
+func helperDB(t *testing.T, query string, queryErr error, results ...*sqlmock.Rows) db.DBService {
 	t.Helper()
 
 	conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
@@ -34,135 +181,32 @@ func newFixture(t *testing.T) fixture {
 		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	return fixture{conn: conn, service: db.New(conn), mock: mock}
-}
-
-func TestNew(t *testing.T) {
-	t.Parallel()
-
-	f := newFixture(t)
-	require.Same(t, f.conn, f.service.DB)
-}
-
-func TestNamesQueries(t *testing.T) {
-	t.Parallel()
-
-	methods := []struct {
-		name  string
-		query string
-		read  func(db.DBService) ([]string, error)
-		names []string
-	}{
-		{"GetNames", "SELECT name FROM users", db.DBService.GetNames, []string{"Zoe", "Ada", "Zoe"}},
-		{"GetUniqueNames", "SELECT DISTINCT name FROM users", db.DBService.GetUniqueNames, []string{"Zoe", "Ada"}},
+	if queryErr != nil {
+		mock.ExpectQuery(query).WillReturnError(queryErr)
+	} else {
+		for _, rows := range results {
+			mock.ExpectQuery(query).WillReturnRows(rows).RowsWillBeClosed()
+		}
 	}
 
-	for _, method := range methods {
-		t.Run(method.name+"/rows", func(t *testing.T) {
-			t.Parallel()
+	return db.New(conn)
+}
 
-			f := newFixture(t)
-			rows := sqlmock.NewRows([]string{"name"})
+func helperCheckNames(t *testing.T, tc namesCase, got []string, err error) {
+	t.Helper()
 
-			for _, name := range method.names {
-				rows.AddRow(name)
-			}
+	if tc.wantPrefix == "" {
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got)
 
-			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
+		return
+	}
 
-			got, err := method.read(f.service)
-			require.NoError(t, err)
-			require.Equal(t, method.names, got)
-		})
-		t.Run(method.name+"/preserve_name_values", func(t *testing.T) {
-			t.Parallel()
+	require.Error(t, err)
+	require.True(t, strings.HasPrefix(err.Error(), tc.wantPrefix), "expected prefix %q, got %v", tc.wantPrefix, err)
+	require.Nil(t, got)
 
-			f := newFixture(t)
-			rows := sqlmock.NewRows([]string{"name"}).
-				AddRow("").
-				AddRow("  Ada  ").
-				AddRow([]byte("София"))
-			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.NoError(t, err)
-			require.Equal(t, []string{"", "  Ada  ", "София"}, got)
-		})
-		t.Run(method.name+"/empty", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			f.mock.ExpectQuery(method.query).WillReturnRows(sqlmock.NewRows([]string{"name"})).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.NoError(t, err)
-			require.Nil(t, got)
-		})
-		t.Run(method.name+"/query_error", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-
-			f.mock.ExpectQuery(method.query).WillReturnError(errQuery)
-
-			got, err := method.read(f.service)
-			require.ErrorIs(t, err, errQuery)
-			require.ErrorContains(t, err, "db query:")
-			require.Nil(t, got)
-		})
-		t.Run(method.name+"/scan_error", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil)
-			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.ErrorContains(t, err, "rows scanning:")
-			require.Nil(t, got)
-		})
-		t.Run(method.name+"/iteration_error", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-
-			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow("Zoe").RowError(1, errIteration)
-			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.ErrorIs(t, err, errIteration)
-			require.ErrorContains(t, err, "rows error:")
-			require.Nil(t, got)
-		})
-		t.Run(method.name+"/close_error_after_last_row", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			rows := sqlmock.NewRows([]string{"name"}).AddRow("Ada").CloseError(errClose)
-			f.mock.ExpectQuery(method.query).WillReturnRows(rows).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.ErrorIs(t, err, errClose)
-			require.ErrorContains(t, err, "rows error:")
-			require.Nil(t, got)
-		})
-		t.Run(method.name+"/retry_after_scan_error", func(t *testing.T) {
-			t.Parallel()
-
-			f := newFixture(t)
-			broken := sqlmock.NewRows([]string{"name"}).AddRow("Ada").AddRow(nil).AddRow("Zoe")
-			f.mock.ExpectQuery(method.query).WillReturnRows(broken).RowsWillBeClosed()
-
-			got, err := method.read(f.service)
-			require.ErrorContains(t, err, "rows scanning:")
-			require.Nil(t, got)
-
-			fresh := sqlmock.NewRows([]string{"name"}).AddRow("Grace")
-			f.mock.ExpectQuery(method.query).WillReturnRows(fresh).RowsWillBeClosed()
-
-			got, err = method.read(f.service)
-			require.NoError(t, err)
-			require.Equal(t, []string{"Grace"}, got)
-		})
+	if tc.wantCause != nil {
+		require.ErrorIs(t, err, tc.wantCause)
 	}
 }

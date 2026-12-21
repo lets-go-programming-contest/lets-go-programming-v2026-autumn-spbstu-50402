@@ -10,31 +10,30 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-//go:generate go run github.com/vektra/mockery/v2@v2.53.5 --name WiFiHandle --outpkg wifi_test --testonly --output .
+//go:generate mockery --name WiFiHandle --outpkg wifi_test --testonly --output .
 
 var errInterfaces = errors.New("interfaces unavailable")
 
-func TestNew(t *testing.T) {
-	t.Parallel()
-
-	handle := NewWiFiHandle(t)
-	client := service.New(handle)
-	require.Same(t, handle, client.WiFi)
+type interfaceCase struct {
+	name       string
+	interfaces []*wifi.Interface
+	err        error
+	names      []string
+	addresses  []net.HardwareAddr
 }
 
-func TestWiFiService(t *testing.T) {
-	t.Parallel()
+func helperMACs() [2]net.HardwareAddr {
+	return [2]net.HardwareAddr{
+		{0x02, 0, 0, 0, 0, 1},
+		{0x02, 0, 0, 0, 0, 2},
+	}
+}
 
-	first := net.HardwareAddr{0x02, 0, 0, 0, 0, 1}
-	second := net.HardwareAddr{0x02, 0, 0, 0, 0, 2}
+func casesWiFi() []interfaceCase {
+	macs := helperMACs()
+	first, second := macs[0], macs[1]
 
-	tests := []struct {
-		name       string
-		interfaces []*wifi.Interface
-		err        error
-		names      []string
-		addresses  []net.HardwareAddr
-	}{
+	return []interfaceCase{
 		{
 			name: "multiple interfaces in driver order",
 			interfaces: []*wifi.Interface{
@@ -72,9 +71,21 @@ func TestWiFiService(t *testing.T) {
 			err:        errInterfaces,
 		},
 	}
+}
 
-	for _, tt := range tests {
-		t.Run("GetNames/"+tt.name, func(t *testing.T) {
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	handle := NewWiFiHandle(t)
+	client := service.New(handle)
+	require.Same(t, handle, client.WiFi)
+}
+
+func TestGetNames(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range casesWiFi() {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			handle := NewWiFiHandle(t)
@@ -91,7 +102,14 @@ func TestWiFiService(t *testing.T) {
 
 			require.Equal(t, tt.names, names)
 		})
-		t.Run("GetAddresses/"+tt.name, func(t *testing.T) {
+	}
+}
+
+func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range casesWiFi() {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			handle := NewWiFiHandle(t)
@@ -131,7 +149,7 @@ func TestGetNamesRefreshesInterfaces(t *testing.T) {
 func TestGetAddressesRecoversAfterDriverError(t *testing.T) {
 	t.Parallel()
 
-	addr := net.HardwareAddr{0x02, 0, 0, 0, 0, 1}
+	addr := helperMACs()[0]
 	handle := NewWiFiHandle(t)
 	handle.On("Interfaces").Return(nil, errInterfaces).Once()
 	handle.On("Interfaces").Return([]*wifi.Interface{{HardwareAddr: addr}}, nil).Once()
