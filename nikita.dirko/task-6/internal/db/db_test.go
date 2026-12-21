@@ -2,10 +2,11 @@ package db_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/Alastor20/task-6/internal/db"
 )
@@ -24,231 +25,115 @@ func newTestDB(t *testing.T) testDB {
 	t.Helper()
 
 	sqlDB, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatalf("failed to create sql mock: %v", err)
-	}
+	require.NoError(t, err)
 
 	t.Cleanup(func() {
-		_ = sqlDB.Close()
+		mock.ExpectClose()
+		require.NoError(t, sqlDB.Close())
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	return testDB{service: db.New(sqlDB), mock: mock}
+	return testDB{db.New(sqlDB), mock}
 }
 
-func TestGetNames_Success(t *testing.T) {
+func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow("Levi").AddRow("Pravi")
-	td.mock.ExpectQuery(`SELECT .* FROM users`).WillReturnRows(rows)
-
-	got, err := td.service.GetNames()
-	if err != nil {
-		t.Fatalf("GetNames returned unexpected error: %v", err)
-	}
-
-	want := []string{"Levi", "Pravi"}
-	if len(got) != len(want) {
-		t.Fatalf("len(got)=%d, want=%d (got=%v)", len(got), len(want), got)
-	}
-
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("index %d: got %q, want %q", i, got[i], want[i])
-		}
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
+	runGetNamesTests(t, `SELECT .* FROM users`, func(service db.DBService) ([]string, error) {
+		return service.GetNames()
+	})
 }
 
-func TestGetUniqueNames_Success(t *testing.T) {
+func TestGetUniqueNames(t *testing.T) {
 	t.Parallel()
 
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow("Levi").AddRow("Pravi")
-	td.mock.ExpectQuery(`SELECT DISTINCT .* FROM users`).WillReturnRows(rows)
-
-	got, err := td.service.GetUniqueNames()
-	if err != nil {
-		t.Fatalf("GetUniqueNames returned unexpected error: %v", err)
-	}
-
-	want := []string{"Levi", "Pravi"}
-	if len(got) != len(want) {
-		t.Fatalf("len(got)=%d, want=%d (got=%v)", len(got), len(want), got)
-	}
-
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("index %d: got %q, want %q", i, got[i], want[i])
-		}
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
+	runGetNamesTests(t, `SELECT DISTINCT .* FROM users`, func(service db.DBService) ([]string, error) {
+		return service.GetUniqueNames()
+	})
 }
 
-func TestGetNames_EmptyResult(t *testing.T) {
-	t.Parallel()
+func runGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBService) ([]string, error)) {
+	t.Helper()
 
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"})
-	td.mock.ExpectQuery(`SELECT .* FROM users`).WillReturnRows(rows)
-
-	got, err := td.service.GetNames()
-	if err != nil {
-		t.Fatalf("GetNames returned unexpected error: %v", err)
+	tests := []struct {
+		name            string
+		rows            func() *sqlmock.Rows
+		queryErr        error
+		want            []string
+		wantErr         error
+		wantErrContains string
+	}{
+		{
+			name: "multiple names",
+			rows: func() *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"name"}).AddRow("Levi").AddRow("Pravi")
+			},
+			want: []string{"Levi", "Pravi"},
+		},
+		{
+			name: "single name",
+			rows: func() *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"name"}).AddRow("Levi")
+			},
+			want: []string{"Levi"},
+		},
+		{
+			name: "empty result",
+			rows: func() *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"name"})
+			},
+		},
+		{
+			name:            "query error",
+			queryErr:        errUnsupportedProtocol,
+			wantErr:         errUnsupportedProtocol,
+			wantErrContains: "db query: ",
+		},
+		{
+			name: "scan error",
+			rows: func() *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"name"}).AddRow(nil)
+			},
+			wantErrContains: "rows scanning: ",
+		},
+		{
+			name: "rows iteration error",
+			rows: func() *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"name"}).AddRow("Levi").RowError(0, errRowsIterationFailed)
+			},
+			wantErr:         errRowsIterationFailed,
+			wantErrContains: "rows error: ",
+		},
 	}
 
-	if len(got) != 0 {
-		t.Fatalf("expected empty result, got %v", got)
-	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
+			td := newTestDB(t)
+			expectation := td.mock.ExpectQuery(queryPattern)
+			if test.queryErr != nil {
+				expectation.WillReturnError(test.queryErr)
+			} else {
+				expectation.WillReturnRows(test.rows())
+			}
 
-func TestGetNames_QueryError(t *testing.T) {
-	t.Parallel()
+			got, err := getNames(td.service)
 
-	td := newTestDB(t)
+			if test.wantErr != nil || test.wantErrContains != "" {
+				require.Error(t, err)
+				if test.wantErr != nil {
+					require.ErrorIs(t, err, test.wantErr)
+				}
+				if test.wantErrContains != "" {
+					require.ErrorContains(t, err, test.wantErrContains)
+				}
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, test.want, got)
+			}
 
-	td.mock.ExpectQuery(`SELECT .* FROM users`).WillReturnError(errUnsupportedProtocol)
-
-	_, err := td.service.GetNames()
-	if err == nil {
-		t.Fatal("expected error from GetNames, got nil")
-	}
-
-	if err.Error() != "db query: "+errUnsupportedProtocol.Error() {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestGetNames_ScanError(t *testing.T) {
-	t.Parallel()
-
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
-	td.mock.ExpectQuery(`SELECT .* FROM users`).WillReturnRows(rows)
-
-	_, err := td.service.GetNames()
-	if err == nil {
-		t.Fatal("expected scan error from GetNames, got nil")
-	}
-
-	if !strings.HasPrefix(err.Error(), "rows scanning: ") {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestGetNames_RowsError(t *testing.T) {
-	t.Parallel()
-
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow("Levi").RowError(0, errRowsIterationFailed)
-	td.mock.ExpectQuery(`SELECT .* FROM users`).WillReturnRows(rows)
-
-	_, err := td.service.GetNames()
-	if err == nil {
-		t.Fatal("expected rows error from GetNames, got nil")
-	}
-
-	if !errors.Is(err, errRowsIterationFailed) {
-		t.Fatalf("expected wrapped error to be %v, got %v", errRowsIterationFailed, err)
-	}
-
-	if err.Error() != "rows error: "+errRowsIterationFailed.Error() {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestGetUniqueNames_QueryError(t *testing.T) {
-	t.Parallel()
-
-	td := newTestDB(t)
-
-	td.mock.ExpectQuery(`SELECT DISTINCT .* FROM users`).WillReturnError(errUnsupportedProtocol)
-
-	_, err := td.service.GetUniqueNames()
-	if err == nil {
-		t.Fatal("expected error from GetUniqueNames, got nil")
-	}
-
-	if err.Error() != "db query: "+errUnsupportedProtocol.Error() {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestGetUniqueNames_ScanError(t *testing.T) {
-	t.Parallel()
-
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow(nil)
-	td.mock.ExpectQuery(`SELECT DISTINCT .* FROM users`).WillReturnRows(rows)
-
-	_, err := td.service.GetUniqueNames()
-	if err == nil {
-		t.Fatal("expected scan error from GetUniqueNames, got nil")
-	}
-
-	if !strings.HasPrefix(err.Error(), "rows scanning: ") {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
-	}
-}
-
-func TestGetUniqueNames_RowsError(t *testing.T) {
-	t.Parallel()
-
-	td := newTestDB(t)
-
-	rows := sqlmock.NewRows([]string{"name"}).AddRow("Levi").RowError(0, errRowsIterationFailed)
-	td.mock.ExpectQuery(`SELECT DISTINCT .* FROM users`).WillReturnRows(rows)
-
-	_, err := td.service.GetUniqueNames()
-	if err == nil {
-		t.Fatal("expected rows error from GetUniqueNames, got nil")
-	}
-
-	if !errors.Is(err, errRowsIterationFailed) {
-		t.Fatalf("expected wrapped error to be %v, got %v", errRowsIterationFailed, err)
-	}
-
-	if err.Error() != "rows error: "+errRowsIterationFailed.Error() {
-		t.Fatalf("unexpected wrapped error: %v", err)
-	}
-
-	if err := td.mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("unmet expectations: %v", err)
+			require.NoError(t, td.mock.ExpectationsWereMet())
+		})
 	}
 }
