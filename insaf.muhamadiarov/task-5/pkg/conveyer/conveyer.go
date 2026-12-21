@@ -94,26 +94,29 @@ func (c *Conveyer) Channel(name string) chan string {
 	return c.channels[name]
 }
 
-func (c *Conveyer) Send(name string, value string) error {
-	ch := c.Channel(name)
+func (c *Conveyer) Send(input string, data string) error {
+	ch := c.Channel(input)
 	if ch == nil {
 		return ErrNoChannel
 	}
 
-	ch <- value
+	ch <- data
 
 	return nil
 }
 
-func (c *Conveyer) Recv(name string) (string, bool, error) {
-	ch := c.Channel(name)
+func (c *Conveyer) Recv(output string) (string, error) {
+	ch := c.Channel(output)
 	if ch == nil {
-		return "", false, ErrNoChannel
+		return "", ErrNoChannel
 	}
 
 	v, ok := <-ch
+	if !ok {
+		return "", nil
+	}
 
-	return v, ok, nil
+	return v, nil
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
