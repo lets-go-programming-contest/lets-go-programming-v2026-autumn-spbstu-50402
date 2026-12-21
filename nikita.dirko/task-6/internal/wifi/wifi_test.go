@@ -14,7 +14,7 @@ import (
 	wifisvc "github.com/Alastor20/task-6/internal/wifi"
 )
 
-const errMessage = "getting interfaces: "
+const expectedErrMessage = "getting interfaces: "
 
 var (
 	errInterfaces = errors.New("alas")
@@ -71,7 +71,7 @@ func TestGetAddresses(t *testing.T) {
 
 				if test.wantErr != nil {
 					require.ErrorIs(t, err, test.wantErr)
-					require.ErrorContains(t, err, errMessage)
+					require.ErrorContains(t, err, expectedErrMessage)
 					assert.Nil(t, got)
 
 					return
@@ -127,7 +127,7 @@ func TestGetNames(t *testing.T) {
 
 				if test.wantErr != nil {
 					require.ErrorIs(t, err, test.wantErr)
-					require.ErrorContains(t, err, errMessage)
+					require.ErrorContains(t, err, expectedErrMessage)
 					assert.Nil(t, got)
 
 					return

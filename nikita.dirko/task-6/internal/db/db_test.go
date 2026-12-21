@@ -39,7 +39,7 @@ func newTestDB(t *testing.T) testDB {
 func TestGetNames(t *testing.T) {
 	t.Parallel()
 
-	runGetNamesTests(t, `SELECT .* FROM users`, func(service db.DBService) ([]string, error) {
+	helperGetNamesTests(t, `SELECT .* FROM users`, func(service db.DBService) ([]string, error) {
 		return service.GetNames()
 	})
 }
@@ -47,12 +47,12 @@ func TestGetNames(t *testing.T) {
 func TestGetUniqueNames(t *testing.T) {
 	t.Parallel()
 
-	runGetNamesTests(t, `SELECT DISTINCT .* FROM users`, func(service db.DBService) ([]string, error) {
+	helperGetNamesTests(t, `SELECT DISTINCT .* FROM users`, func(service db.DBService) ([]string, error) {
 		return service.GetUniqueNames()
 	})
 }
 
-func runGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBService) ([]string, error)) {
+func helperGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBService) ([]string, error)) {
 	t.Helper()
 
 	tests := []struct {
