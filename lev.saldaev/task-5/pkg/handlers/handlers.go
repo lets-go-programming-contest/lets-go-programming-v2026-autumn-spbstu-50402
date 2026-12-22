@@ -16,8 +16,6 @@ const (
 var errCannotBeDecorated = errors.New("can't be decorated")
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
-	defer closeChan(output)
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -45,12 +43,6 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 }
 
 func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string) error {
-	defer func() {
-		for _, output := range outputs {
-			closeChan(output)
-		}
-	}()
-
 	next := 0
 
 	for {
@@ -79,8 +71,6 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 }
 
 func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan string) error {
-	defer closeChan(output)
-
 	var waitGroup sync.WaitGroup
 
 	for _, input := range inputs {
@@ -115,12 +105,4 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 	waitGroup.Wait()
 
 	return nil
-}
-
-func closeChan(ch chan string) {
-	defer func() {
-		_ = recover()
-	}()
-
-	close(ch)
 }
