@@ -13,10 +13,18 @@ import (
 
 //go:generate mockery --all --testonly --quiet --outpkg wifi_test --output .
 
-var (
-	errInterfaces = errors.New("interfaces error")
+var errInterfaces = errors.New("interfaces error")
 
-	testInterfaces = []*wifi.Interface{
+type wifiTestCase struct {
+	name          string
+	interfaces    []*wifi.Interface
+	errExpected   error
+	wantAddresses []net.HardwareAddr
+	wantNames     []string
+}
+
+func wifiTestCases() []wifiTestCase {
+	testInterfaces := []*wifi.Interface{
 		{
 			Index:        1,
 			Name:         "wlan0",
@@ -34,43 +42,39 @@ var (
 			Type:         wifi.InterfaceTypeAPVLAN,
 		},
 	}
-	testAddresses = []net.HardwareAddr{
+	testAddresses := []net.HardwareAddr{
 		testInterfaces[0].HardwareAddr,
 		testInterfaces[1].HardwareAddr,
 	}
-	testNames = []string{"wlan0", "wlan1"}
-)
+	testNames := []string{"wlan0", "wlan1"}
 
-type wifiTestCase struct {
-	name          string
-	interfaces    []*wifi.Interface
-	errExpected   error
-	wantAddresses []net.HardwareAddr
-	wantNames     []string
-}
-
-var wifiTestTable = []wifiTestCase{
-	{
-		name:          "success",
-		interfaces:    testInterfaces,
-		wantAddresses: testAddresses,
-		wantNames:     testNames,
-	},
-	{
-		name:          "empty interfaces",
-		interfaces:    []*wifi.Interface{},
-		wantAddresses: []net.HardwareAddr{},
-		wantNames:     []string{},
-	},
-	{
-		name:        "interfaces error",
-		errExpected: errInterfaces,
-	},
+	return []wifiTestCase{
+		{
+			name:          "success",
+			interfaces:    testInterfaces,
+			wantAddresses: testAddresses,
+			wantNames:     testNames,
+		},
+		{
+			name:          "empty interfaces",
+			interfaces:    []*wifi.Interface{},
+			wantAddresses: []net.HardwareAddr{},
+			wantNames:     []string{},
+		},
+		{
+			name:        "interfaces error",
+			errExpected: errInterfaces,
+		},
+	}
 }
 
 func TestGetAddresses(t *testing.T) {
-	for _, tc := range wifiTestTable {
+	t.Parallel()
+
+	for _, tc := range wifiTestCases() {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
 			mockWifi.On("Interfaces").
 				Return(tc.interfaces, tc.errExpected).
@@ -94,8 +98,12 @@ func TestGetAddresses(t *testing.T) {
 }
 
 func TestGetNames(t *testing.T) {
-	for _, tc := range wifiTestTable {
+	t.Parallel()
+
+	for _, tc := range wifiTestCases() {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
 			mockWifi.On("Interfaces").
 				Return(tc.interfaces, tc.errExpected).
