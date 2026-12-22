@@ -46,6 +46,28 @@ func TestWiFiService_GetAddresses(t *testing.T) {
 	}
 }
 
+func TestWiFiService_GetNames(t *testing.T) {
+	for _, row := range testTable {
+		t.Run("", func(t *testing.T) {
+			mockWifi := NewWiFiHandle(t)
+			wifiService := wifi.WiFiService{WiFi: mockWifi}
+
+			mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
+
+			names, err := wifiService.GetNames()
+
+			if row.errExpected != nil {
+				require.ErrorIs(t, err, row.errExpected)
+				require.Nil(t, names)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, expectedNames(row.addrs), names)
+		})
+	}
+}
+
 func mockIfaces(addrs []string) []*mdwifi.Interface {
 	var interfaces []*mdwifi.Interface
 
