@@ -14,25 +14,33 @@ import (
 
 //go:generate mockery --all --testonly --quiet --outpkg wifi_test --output .
 
-type rowTestSysInfo struct {
-	addrs       []string
-	errExpected error
-}
+//nolint:gochecknoglobals // static error for tests
+var errExpected = errors.New("expected error")
 
+//nolint:gochecknoglobals // test cases table
 var testTable = []rowTestSysInfo{
 	{
 		addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
 	},
 	{
-		errExpected: errors.New("ExpectedError"),
+		errExpected: errExpected,
 	},
 }
 
+type rowTestSysInfo struct {
+	addrs       []string
+	errExpected error
+}
+
 func TestWiFiService_GetAddresses(t *testing.T) {
+	t.Parallel()
+
 	for _, row := range testTable {
 		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
-			wifiService := wifi.WiFiService{WiFi: mockWifi}
+			wifiService := wifi.New(mockWifi)
 
 			mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
 
@@ -41,6 +49,7 @@ func TestWiFiService_GetAddresses(t *testing.T) {
 			if row.errExpected != nil {
 				require.ErrorIs(t, err, row.errExpected)
 				require.Nil(t, actualAddrs)
+
 				return
 			}
 
@@ -51,10 +60,14 @@ func TestWiFiService_GetAddresses(t *testing.T) {
 }
 
 func TestWiFiService_GetNames(t *testing.T) {
+	t.Parallel()
+
 	for _, row := range testTable {
 		t.Run("", func(t *testing.T) {
+			t.Parallel()
+
 			mockWifi := NewWiFiHandle(t)
-			wifiService := wifi.WiFiService{WiFi: mockWifi}
+			wifiService := wifi.New(mockWifi)
 
 			mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
 
@@ -63,6 +76,7 @@ func TestWiFiService_GetNames(t *testing.T) {
 			if row.errExpected != nil {
 				require.ErrorIs(t, err, row.errExpected)
 				require.Nil(t, names)
+
 				return
 			}
 
@@ -73,7 +87,7 @@ func TestWiFiService_GetNames(t *testing.T) {
 }
 
 func mockIfaces(addrs []string) []*mdwifi.Interface {
-	var interfaces []*mdwifi.Interface
+	interfaces := make([]*mdwifi.Interface, 0, len(addrs))
 
 	for i, addrStr := range addrs {
 		hwAddr := parseMAC(addrStr)
@@ -97,20 +111,22 @@ func mockIfaces(addrs []string) []*mdwifi.Interface {
 }
 
 func expectedNames(addrs []string) []string {
-	var names []string
+	names := make([]string, 0, len(addrs))
 
 	for i, addrStr := range addrs {
 		if parseMAC(addrStr) == nil {
 			continue
 		}
-		names = append(names, fmt.Sprintf("eth%d", i+1))
+
+		name := fmt.Sprintf("eth%d", i+1)
+		names = append(names, name)
 	}
 
 	return names
 }
 
 func parseMACs(macStr []string) []net.HardwareAddr {
-	var addrs []net.HardwareAddr
+	addrs := make([]net.HardwareAddr, 0, len(macStr))
 
 	for _, addr := range macStr {
 		addrs = append(addrs, parseMAC(addr))
@@ -124,5 +140,6 @@ func parseMAC(macStr string) net.HardwareAddr {
 	if err != nil {
 		return nil
 	}
+
 	return hwAddr
 }
