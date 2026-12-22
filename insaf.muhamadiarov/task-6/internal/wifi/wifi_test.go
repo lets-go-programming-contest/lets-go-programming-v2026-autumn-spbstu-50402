@@ -69,3 +69,34 @@ func mockIfaces(addrs []string) []*mdwifi.Interface {
 
 	return interfaces
 }
+
+func expectedNames(addrs []string) []string {
+	var names []string
+
+	for i, addrStr := range addrs {
+		if parseMAC(addrStr) == nil {
+			continue
+		}
+		names = append(names, fmt.Sprintf("eth%d", i+1))
+	}
+
+	return names
+}
+
+func parseMACs(macStr []string) []net.HardwareAddr {
+	var addrs []net.HardwareAddr
+
+	for _, addr := range macStr {
+		addrs = append(addrs, parseMAC(addr))
+	}
+
+	return addrs
+}
+
+func parseMAC(macStr string) net.HardwareAddr {
+	hwAddr, err := net.ParseMAC(macStr)
+	if err != nil {
+		return nil
+	}
+	return hwAddr
+}
