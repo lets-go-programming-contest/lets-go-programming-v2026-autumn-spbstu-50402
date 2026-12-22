@@ -1,4 +1,4 @@
-package wifi
+package wifi_test
 
 import (
 	"errors"
@@ -8,7 +8,11 @@ import (
 
 	mdwifi "github.com/mdlayher/wifi"
 	"github.com/stretchr/testify/require"
+
+	"github.com/InsafM1/task-6/internal/wifi"
 )
+
+//go:generate mockery --all --testonly --quiet --outpkg wifi_test --output .
 
 type rowTestSysInfo struct {
 	addrs       []string
