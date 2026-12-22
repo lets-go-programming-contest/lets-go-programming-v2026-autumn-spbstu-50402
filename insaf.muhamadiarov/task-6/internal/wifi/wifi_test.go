@@ -1,0 +1,71 @@
+package wifi
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"testing"
+
+	mdwifi "github.com/mdlayher/wifi"
+	"github.com/stretchr/testify/require"
+)
+
+type rowTestSysInfo struct {
+	addrs       []string
+	errExpected error
+}
+
+var testTable = []rowTestSysInfo{
+	{
+		addrs: []string{"00:11:22:33:44:55", "aa:bb:cc:dd:ee:ff"},
+	},
+	{
+		errExpected: errors.New("ExpectedError"),
+	},
+}
+
+func TestWiFiService_GetAddresses(t *testing.T) {
+	for _, row := range testTable {
+		t.Run("", func(t *testing.T) {
+			mockWifi := NewWiFiHandle(t)
+			wifiService := wifi.WiFiService{WiFi: mockWifi}
+
+			mockWifi.On("Interfaces").Return(mockIfaces(row.addrs), row.errExpected)
+
+			actualAddrs, err := wifiService.GetAddresses()
+
+			if row.errExpected != nil {
+				require.ErrorIs(t, err, row.errExpected)
+				require.Nil(t, actualAddrs)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, parseMACs(row.addrs), actualAddrs)
+		})
+	}
+}
+
+func mockIfaces(addrs []string) []*mdwifi.Interface {
+	var interfaces []*mdwifi.Interface
+
+	for i, addrStr := range addrs {
+		hwAddr := parseMAC(addrStr)
+		if hwAddr == nil {
+			continue
+		}
+
+		iface := &mdwifi.Interface{
+			Index:        i + 1,
+			Name:         fmt.Sprintf("eth%d", i+1),
+			HardwareAddr: hwAddr,
+			PHY:          1,
+			Device:       1,
+			Type:         mdwifi.InterfaceTypeAPVLAN,
+			Frequency:    0,
+		}
+		interfaces = append(interfaces, iface)
+	}
+
+	return interfaces
+}
