@@ -10,7 +10,6 @@ import (
 	"github.com/InsafM1/task-6/internal/db"
 )
 
-//nolint:gochecknoglobals // static errors for tests
 var (
 	errQuery = errors.New("query error")
 	errRows  = errors.New("rows error")

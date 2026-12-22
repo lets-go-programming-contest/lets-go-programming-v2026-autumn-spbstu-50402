@@ -14,7 +14,6 @@ import (
 
 //go:generate mockery --all --testonly --quiet --outpkg wifi_test --output .
 
-//nolint:gochecknoglobals // static error for tests
 var errExpected = errors.New("expected error")
 
 //nolint:gochecknoglobals // test cases table
