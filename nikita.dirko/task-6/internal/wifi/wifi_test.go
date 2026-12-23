@@ -1,6 +1,6 @@
 package wifi_test
 
-//go:generate mockery
+//go:generate go run github.com/vektra/mockery/v2@v2.53.7 --name=WiFiHandle --dir=. --output=. --outpkg=wifi_test --filename=WiFiHandle_test.go
 
 import (
 	"errors"
