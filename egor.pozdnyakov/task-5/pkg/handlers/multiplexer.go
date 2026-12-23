@@ -28,8 +28,8 @@ func MultiplexerFunc(ctx context.Context, inputs []chan string, output chan stri
 
 func forward(ctx context.Context, input chan string, output chan string) {
 	for {
-		data, ok := receive(ctx, input)
-		if !ok {
+		data, err := receive(ctx, input)
+		if err != nil {
 			return
 		}
 
@@ -37,7 +37,7 @@ func forward(ctx context.Context, input chan string, output chan string) {
 			continue
 		}
 
-		if !send(ctx, output, data) {
+		if err := send(ctx, output, data); err != nil {
 			return
 		}
 	}

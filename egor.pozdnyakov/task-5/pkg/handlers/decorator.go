@@ -16,9 +16,9 @@ var ErrCantBeDecorated = errors.New("can't be decorated")
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
 	for {
-		data, ok := receive(ctx, input)
-		if !ok {
-			return nil
+		data, err := receive(ctx, input)
+		if err != nil {
+			return ignoreCompletion(err)
 		}
 
 		if strings.Contains(data, noDecoratorMarker) {
@@ -29,8 +29,8 @@ func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan str
 			data = decoratorPrefix + data
 		}
 
-		if !send(ctx, output, data) {
-			return nil
+		if err := send(ctx, output, data); err != nil {
+			return ignoreCompletion(err)
 		}
 	}
 }

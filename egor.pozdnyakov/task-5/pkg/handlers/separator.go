@@ -15,13 +15,13 @@ func SeparatorFunc(ctx context.Context, input chan string, outputs []chan string
 	index := 0
 
 	for {
-		data, ok := receive(ctx, input)
-		if !ok {
-			return nil
+		data, err := receive(ctx, input)
+		if err != nil {
+			return ignoreCompletion(err)
 		}
 
-		if !send(ctx, outputs[index], data) {
-			return nil
+		if err := send(ctx, outputs[index], data); err != nil {
+			return ignoreCompletion(err)
 		}
 
 		index = (index + 1) % len(outputs)

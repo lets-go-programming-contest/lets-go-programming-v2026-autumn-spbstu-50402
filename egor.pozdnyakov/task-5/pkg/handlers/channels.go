@@ -1,21 +1,41 @@
 package handlers
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
-func receive(ctx context.Context, input chan string) (string, bool) {
+var (
+	errStopped     = errors.New("handler is stopped")
+	errInputClosed = errors.New("input channel is closed")
+)
+
+func receive(ctx context.Context, input chan string) (string, error) {
 	select {
 	case <-ctx.Done():
-		return "", false
+		return "", errStopped
 	case data, ok := <-input:
-		return data, ok
+		if !ok {
+			return "", errInputClosed
+		}
+
+		return data, nil
 	}
 }
 
-func send(ctx context.Context, output chan string, data string) bool {
+func send(ctx context.Context, output chan string, data string) error {
 	select {
 	case <-ctx.Done():
-		return false
+		return errStopped
 	case output <- data:
-		return true
+		return nil
 	}
+}
+
+func ignoreCompletion(err error) error {
+	if errors.Is(err, errStopped) || errors.Is(err, errInputClosed) {
+		return nil
+	}
+
+	return err
 }
