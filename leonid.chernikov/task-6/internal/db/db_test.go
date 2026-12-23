@@ -11,6 +11,7 @@ import (
 
 var errExpected = errors.New("expected error")
 
+//nolint:gochecknoglobals // Table of test cases.
 var casesGetNames = []struct {
 	name       string
 	mockOnFunc func(mockDB sqlmock.Sqlmock)
@@ -78,6 +79,7 @@ var casesGetNames = []struct {
 	},
 }
 
+//nolint:gochecknoglobals // Table of test cases.
 var casesGetUniqueNames = []struct {
 	name       string
 	mockOnFunc func(mockDB sqlmock.Sqlmock)

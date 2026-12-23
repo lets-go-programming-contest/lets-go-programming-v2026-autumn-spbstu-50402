@@ -14,6 +14,7 @@ import (
 
 var errExpected = errors.New("expected error")
 
+//nolint:gochecknoglobals // Table of test cases.
 var casesGetAddresses = []struct {
 	name          string
 	mockOnFunc    func(mockWifi *WiFiHandle)
@@ -64,6 +65,7 @@ var casesGetAddresses = []struct {
 	},
 }
 
+//nolint:gochecknoglobals // Table of test cases.
 var casesGetNames = []struct {
 	name          string
 	mockOnFunc    func(mockWifi *WiFiHandle)
