@@ -1,32 +1,44 @@
 package cbr
 
 import (
-	"bytes"
 	"encoding/xml"
 	"fmt"
 	"os"
 
-	"github.com/Jaroslaw-super1/task-3/internal/currency"
 	"golang.org/x/net/html/charset"
+
+	"github.com/Jaroslaw-super1/task-3/internal/currency"
 )
 
-type xmlDocument struct {
-	Rates []currency.Rate `xml:"Valute"`
-}
-
-func ParseFile(path string) ([]currency.Rate, error) {
-	data, err := os.ReadFile(path)
+func Parse(path string) ([]currency.Rate, error) {
+	file, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("read XML file %q: %w", path, err)
+		return nil, fmt.Errorf("открытие XML %q: %w", path, err)
 	}
+	defer file.Close()
 
-	decoder := xml.NewDecoder(bytes.NewReader(data))
+	decoder := xml.NewDecoder(file)
+	// ЦБ РФ часто отдаёт XML в windows-1251
 	decoder.CharsetReader = charset.NewReaderLabel
 
-	var document xmlDocument
-	if err := decoder.Decode(&document); err != nil {
-		return nil, fmt.Errorf("decode XML document: %w", err)
+	var doc currency.ValCurs
+	if err := decoder.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("декодирование XML %q: %w", path, err)
 	}
 
-	return document.Rates, nil
+	if len(doc.Valutes) == 0 {
+		return nil, fmt.Errorf("в XML %q не найдено ни одной валюты", path)
+	}
+
+	rates := make([]currency.Rate, 0, len(doc.Valutes))
+	for _, v := range doc.Valutes {
+		rate, err := currency.NewRate(v.NumCode, v.CharCode, v.Value)
+		if err != nil {
+			return nil, fmt.Errorf("валюта %q: %w", v.CharCode, err)
+		}
+		rates = append(rates, rate)
+	}
+
+	currency.SortDescending(rates)
+	return rates, nil
 }

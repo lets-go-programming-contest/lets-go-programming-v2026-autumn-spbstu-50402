@@ -1,41 +1,33 @@
 package main
 
 import (
-	"errors"
 	"flag"
+	"fmt"
 
 	"github.com/Jaroslaw-super1/task-3/internal/cbr"
 	"github.com/Jaroslaw-super1/task-3/internal/config"
-	"github.com/Jaroslaw-super1/task-3/internal/currency"
-	"github.com/Jaroslaw-super1/task-3/internal/must"
 	"github.com/Jaroslaw-super1/task-3/internal/storage"
 )
 
-var errConfigPathNotSet = errors.New("config path is not specified")
-
 func main() {
-	configPath, err := readConfigPath()
-	must.NoError(err)
-
-	cfg, err := config.Load(configPath)
-	must.NoError(err)
-
-	rates, err := cbr.ParseFile(cfg.InputFile)
-	must.NoError(err)
-
-	currency.SortByValueDescending(rates)
-
-	err = storage.WriteJSON(cfg.OutputFile, rates)
-	must.NoError(err)
-}
-
-func readConfigPath() (string, error) {
-	configPath := flag.String("config", "", "path to config file")
+	configPath := flag.String("config", "", "путь к YAML-файлу конфигурации")
 	flag.Parse()
 
 	if *configPath == "" {
-		return "", errConfigPathNotSet
+		panic("не задан обязательный флаг -config")
 	}
 
-	return *configPath, nil
+	cfg, err := config.Read(*configPath)
+	if err != nil {
+		panic(fmt.Errorf("ошибка чтения конфигурации: %w", err))
+	}
+
+	rates, err := cbr.Parse(cfg.InputFile)
+	if err != nil {
+		panic(fmt.Errorf("ошибка обработки XML: %w", err))
+	}
+
+	if err := storage.Save(cfg.OutputFile, rates); err != nil {
+		panic(fmt.Errorf("ошибка сохранения JSON: %w", err))
+	}
 }
