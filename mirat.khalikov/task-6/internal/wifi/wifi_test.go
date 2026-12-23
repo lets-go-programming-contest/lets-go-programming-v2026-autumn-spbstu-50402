@@ -62,3 +62,49 @@ func TestGetAddresses(t *testing.T) {
 		})
 	}
 }
+
+func TestGetNames(t *testing.T) {
+	tests := []struct {
+		name       string
+		interfaces []*mdlwifi.Interface
+		err        error
+		want       []string
+	}{
+		{
+			name: "returns names in interface order",
+			interfaces: []*mdlwifi.Interface{
+				{Name: "wlan1"},
+				{Name: "wlan0"},
+			},
+			want: []string{"wlan1", "wlan0"},
+		},
+		{
+			name:       "no interfaces",
+			interfaces: []*mdlwifi.Interface{},
+			want:       []string{},
+		},
+		{
+			name: "interfaces error",
+			err:  errors.New("access denied"),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			handle := NewWiFiHandle(t)
+			handle.EXPECT().Interfaces().Return(tt.interfaces, tt.err).Once()
+
+			names, err := wifi.New(handle).GetNames()
+			if tt.err != nil {
+				require.ErrorIs(t, err, tt.err)
+				assert.ErrorContains(t, err, "getting interfaces: ")
+				assert.Nil(t, names)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, names)
+		})
+	}
+}
