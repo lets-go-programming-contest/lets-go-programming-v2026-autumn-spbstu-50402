@@ -26,6 +26,13 @@ func (c *Conveyer) RegisterDecorator(
 	input string,
 	output string,
 ) {
+	c.registryMu.Lock()
+	defer c.registryMu.Unlock()
+
+	if c.started {
+		return
+	}
+
 	in := c.getOrCreateChannel(input)
 	out := c.getOrCreateChannel(output)
 
@@ -39,6 +46,13 @@ func (c *Conveyer) RegisterMultiplexer(
 	inputs []string,
 	output string,
 ) {
+	c.registryMu.Lock()
+	defer c.registryMu.Unlock()
+
+	if c.started {
+		return
+	}
+
 	in := c.getOrCreateChannels(inputs)
 	out := c.getOrCreateChannel(output)
 
@@ -52,6 +66,13 @@ func (c *Conveyer) RegisterSeparator(
 	input string,
 	outputs []string,
 ) {
+	c.registryMu.Lock()
+	defer c.registryMu.Unlock()
+
+	if c.started {
+		return
+	}
+
 	in := c.getOrCreateChannel(input)
 	out := c.getOrCreateChannels(outputs)
 

@@ -9,8 +9,17 @@ var (
 	errConveyerStopped = errors.New("conveyer stopped")
 )
 
+func (c *Conveyer) lookupChannel(name string) (chan string, bool) {
+	c.registryMu.Lock()
+	defer c.registryMu.Unlock()
+
+	channel, found := c.channels[name]
+
+	return channel, found
+}
+
 func (c *Conveyer) Send(input string, data string) error {
-	channel, found := c.channels[input]
+	channel, found := c.lookupChannel(input)
 	if !found {
 		return errChanNotFound
 	}
@@ -33,7 +42,7 @@ func (c *Conveyer) Send(input string, data string) error {
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
-	channel, found := c.channels[output]
+	channel, found := c.lookupChannel(output)
 	if !found {
 		return "", errChanNotFound
 	}

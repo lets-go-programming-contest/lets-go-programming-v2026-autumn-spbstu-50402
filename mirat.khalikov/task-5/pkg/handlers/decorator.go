@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
+const prefix = "decorated: "
+
 var errCannotDecorate = errors.New("can't be decorated")
 
 func PrefixDecoratorFunc(ctx context.Context, input chan string, output chan string) error {
-	const prefix = "decorated: "
-
 	for {
 		select {
 		case <-ctx.Done():

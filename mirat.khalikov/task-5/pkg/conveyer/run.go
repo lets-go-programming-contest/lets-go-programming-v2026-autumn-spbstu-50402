@@ -2,10 +2,24 @@ package conveyer
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
 
+var errAlreadyStarted = errors.New("conveyer already started")
+
 func (c *Conveyer) Run(ctx context.Context) error {
+	c.registryMu.Lock()
+
+	if c.started {
+		c.registryMu.Unlock()
+
+		return errAlreadyStarted
+	}
+
+	c.started = true
+	c.registryMu.Unlock()
+
 	ctx, cancel := context.WithCancel(ctx)
 	errCh := make(chan error, len(c.handlers))
 
@@ -32,6 +46,7 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	cancel()
 	close(c.done)
 	waitGroup.Wait()
+	close(errCh)
 
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
