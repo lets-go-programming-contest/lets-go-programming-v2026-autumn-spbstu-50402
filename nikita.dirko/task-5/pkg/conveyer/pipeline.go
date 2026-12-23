@@ -11,7 +11,6 @@ const Undefined = "undefined"
 var (
 	errChanNotFound    = errors.New("chan not found")
 	errConveyerStopped = errors.New("conveyer stopped")
-	errNilContext      = errors.New("nil context")
 )
 
 type handlerFunc func(context.Context) error
@@ -116,16 +115,11 @@ func (p *Pipeline) RegisterSeparator(handler separatorFunc, input string, output
 }
 
 func (p *Pipeline) Run(ctx context.Context) error {
-	if ctx == nil {
-		return errNilContext
-	}
-
 	p.mu.Lock()
 	if p.runStarted {
-		done := p.runDone
 		p.mu.Unlock()
 
-		<-done
+		<-p.runDone
 
 		p.mu.RLock()
 		err := p.runErr
@@ -169,8 +163,13 @@ func (p *Pipeline) run(ctx context.Context, handlers []handlerFunc) error {
 
 	var runErr error
 	select {
-	case <-ctx.Done():
 	case runErr = <-errs:
+
+	case <-ctx.Done():
+		select {
+		case runErr = <-errs:
+		default:
+		}
 	}
 
 	cancel()
