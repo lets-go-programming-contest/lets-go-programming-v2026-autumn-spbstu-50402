@@ -1,11 +1,17 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+)
+
+var (
+	ErrEmptyInputFile  = errors.New("input-file is empty")
+	ErrEmptyOutputFile = errors.New("output-file is empty")
 )
 
 type Config struct {
@@ -20,7 +26,10 @@ func Read(path string) (Config, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("открытие файла %q: %w", path, err)
 	}
-	defer file.Close()
+
+	defer func() {
+		_ = file.Close()
+	}()
 
 	if err := yaml.NewDecoder(file).Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("декодирование YAML %q: %w", path, err)
@@ -30,10 +39,11 @@ func Read(path string) (Config, error) {
 	cfg.OutputFile = strings.TrimSpace(cfg.OutputFile)
 
 	if cfg.InputFile == "" {
-		return cfg, fmt.Errorf("в конфигурации %q не указан input-file", path)
+		return cfg, fmt.Errorf("%w: %s", ErrEmptyInputFile, path)
 	}
+
 	if cfg.OutputFile == "" {
-		return cfg, fmt.Errorf("в конфигурации %q не указан output-file", path)
+		return cfg, fmt.Errorf("%w: %s", ErrEmptyOutputFile, path)
 	}
 
 	return cfg, nil

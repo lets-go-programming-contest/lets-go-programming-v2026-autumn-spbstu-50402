@@ -33,6 +33,7 @@ func NewRate(numCodeRaw, charCodeRaw, valueRaw string) (Rate, error) {
 	}
 
 	normalized := strings.ReplaceAll(strings.TrimSpace(valueRaw), ",", ".")
+
 	value, err := strconv.ParseFloat(normalized, 64)
 	if err != nil {
 		return Rate{}, fmt.Errorf("некорректное Value %q: %w", valueRaw, err)
