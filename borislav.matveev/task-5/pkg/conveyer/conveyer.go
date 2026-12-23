@@ -8,8 +8,17 @@ import (
 
 const undefined = "undefined"
 
+type state uint8
+
+const (
+	ready state = iota
+	running
+	stopped
+)
+
 var (
 	errChannelNotFound = errors.New("chan not found")
+	errAlreadyStarted  = errors.New("conveyer already started")
 	errStopped         = errors.New("conveyer stopped")
 )
 
@@ -17,6 +26,7 @@ type Conveyer struct {
 	size     int
 	channels map[string]chan string
 	handlers []func(context.Context) error
+	state    state
 	done     chan struct{}
 	mu       sync.Mutex
 	senders  sync.WaitGroup
@@ -27,6 +37,7 @@ func New(size int) *Conveyer {
 		size:     size,
 		channels: make(map[string]chan string),
 		handlers: nil,
+		state:    ready,
 		done:     make(chan struct{}),
 		mu:       sync.Mutex{},
 		senders:  sync.WaitGroup{},
@@ -34,11 +45,13 @@ func New(size int) *Conveyer {
 }
 
 func (c *Conveyer) channel(name string) chan string {
-	if c.channels[name] == nil {
-		c.channels[name] = make(chan string, c.size)
+	channel, ok := c.channels[name]
+	if !ok {
+		channel = make(chan string, c.size)
+		c.channels[name] = channel
 	}
 
-	return c.channels[name]
+	return channel
 }
 
 func (c *Conveyer) channelsFor(names []string) []chan string {
@@ -91,6 +104,13 @@ func (c *Conveyer) RegisterSeparator(
 
 func (c *Conveyer) Run(ctx context.Context) error {
 	c.mu.Lock()
+	if c.state != ready {
+		c.mu.Unlock()
+
+		return errAlreadyStarted
+	}
+
+	c.state = running
 	handlers := c.handlers
 	c.mu.Unlock()
 
@@ -119,13 +139,17 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	}
 
 	cancel()
+
+	c.mu.Lock()
+	c.state = stopped
 	close(c.done)
+	c.mu.Unlock()
+
 	workers.Wait()
+	c.senders.Wait()
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	c.senders.Wait()
 
 	for _, ch := range c.channels {
 		close(ch)
@@ -138,19 +162,18 @@ func (c *Conveyer) beginSend(input string) (chan string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	channel := c.channels[input]
-	if channel == nil {
+	channel, ok := c.channels[input]
+	if !ok {
 		return nil, errChannelNotFound
 	}
 
-	select {
-	case <-c.done:
+	if c.state == stopped {
 		return nil, errStopped
-	default:
-		c.senders.Add(1)
-
-		return channel, nil
 	}
+
+	c.senders.Add(1)
+
+	return channel, nil
 }
 
 func (c *Conveyer) Send(input, data string) error {
@@ -170,15 +193,15 @@ func (c *Conveyer) Send(input, data string) error {
 
 func (c *Conveyer) Recv(output string) (string, error) {
 	c.mu.Lock()
-	channel := c.channels[output]
+	channel, ok := c.channels[output]
 	c.mu.Unlock()
 
-	if channel == nil {
+	if !ok {
 		return "", errChannelNotFound
 	}
 
-	value, ok := <-channel
-	if !ok {
+	value, open := <-channel
+	if !open {
 		return undefined, nil
 	}
 
