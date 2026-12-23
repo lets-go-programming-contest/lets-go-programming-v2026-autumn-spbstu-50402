@@ -1,4 +1,4 @@
-module task-6
+module github.com/lets-go-programming-contest/lets-go-programming-v2026-autumn-spbstu-50402/leonid.chernikov/task-6
 
 go 1.22
 
