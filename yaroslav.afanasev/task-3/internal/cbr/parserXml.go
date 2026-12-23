@@ -38,16 +38,14 @@ func Parse(path string) ([]currency.Rate, error) {
 
 	rates := make([]currency.Rate, 0, len(doc.Valutes))
 
-	for _, v := range doc.Valutes {
-		if strings.TrimSpace(v.NumCode) == "" &&
-			strings.TrimSpace(v.CharCode) == "" &&
-			strings.TrimSpace(v.Value) == "" {
+	for _, entry := range doc.Valutes {
+		if strings.TrimSpace(entry.NumCode) == "" {
 			continue
 		}
 
-		rate, err := currency.NewRate(v.NumCode, v.CharCode, v.Value)
+		rate, err := currency.NewRate(entry.NumCode, entry.CharCode, entry.Value)
 		if err != nil {
-			return nil, fmt.Errorf("валюта %q: %w", v.CharCode, err)
+			return nil, fmt.Errorf("валюта %q: %w", entry.CharCode, err)
 		}
 
 		rates = append(rates, rate)
