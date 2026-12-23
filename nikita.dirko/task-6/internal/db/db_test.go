@@ -18,8 +18,7 @@ var (
 
 type getNamesTestCase struct {
 	name            string
-	rows            func() *sqlmock.Rows
-	queryErr        error
+	setupMock       func(sqlmock.Sqlmock)
 	want            []string
 	wantErr         error
 	wantErrContains string
@@ -61,47 +60,61 @@ func TestGetUniqueNames(t *testing.T) {
 	})
 }
 
-func helperGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBService) ([]string, error)) {
+func helperGetNamesTests(
+	t *testing.T,
+	queryPattern string,
+	getNames func(db.DBService) ([]string, error),
+) {
 	t.Helper()
 
 	tests := []getNamesTestCase{
 		{
 			name: "multiple names",
-			rows: func() *sqlmock.Rows {
-				return sqlmock.NewRows([]string{"name"}).AddRow("Levi").AddRow("Pravi")
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnRows(
+					sqlmock.NewRows([]string{"name"}).AddRow("Levi").AddRow("Pravi"),
+				)
 			},
 			want: []string{"Levi", "Pravi"},
 		},
 		{
 			name: "single name",
-			rows: func() *sqlmock.Rows {
-				return sqlmock.NewRows([]string{"name"}).AddRow("Levi")
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnRows(
+					sqlmock.NewRows([]string{"name"}).AddRow("Levi"),
+				)
 			},
 			want: []string{"Levi"},
 		},
 		{
 			name: "empty result",
-			rows: func() *sqlmock.Rows {
-				return sqlmock.NewRows([]string{"name"})
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnRows(sqlmock.NewRows([]string{"name"}))
 			},
 		},
 		{
-			name:            "query error",
-			queryErr:        errUnsupportedProtocol,
+			name: "query error",
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnError(errUnsupportedProtocol)
+			},
 			wantErr:         errUnsupportedProtocol,
 			wantErrContains: "db query: ",
 		},
 		{
 			name: "scan error",
-			rows: func() *sqlmock.Rows {
-				return sqlmock.NewRows([]string{"name"}).AddRow(nil)
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnRows(
+					sqlmock.NewRows([]string{"name"}).AddRow(nil),
+				)
 			},
 			wantErrContains: "rows scanning: ",
 		},
 		{
 			name: "rows iteration error",
-			rows: func() *sqlmock.Rows {
-				return sqlmock.NewRows([]string{"name"}).AddRow("Levi").RowError(0, errRowsIterationFailed)
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(queryPattern).WillReturnRows(
+					sqlmock.NewRows([]string{"name"}).AddRow("Levi").RowError(0, errRowsIterationFailed),
+				)
 			},
 			wantErr:         errRowsIterationFailed,
 			wantErrContains: "rows error: ",
@@ -113,13 +126,7 @@ func helperGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBS
 			t.Parallel()
 
 			td := newTestDB(t)
-			expectation := td.mock.ExpectQuery(queryPattern)
-
-			if test.queryErr != nil {
-				expectation.WillReturnError(test.queryErr)
-			} else {
-				expectation.WillReturnRows(test.rows())
-			}
+			test.setupMock(td.mock)
 
 			got, err := getNames(td.service)
 
