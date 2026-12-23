@@ -4,18 +4,26 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"task-6/internal/db"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+)
 
-	"task-6/internal/db"
+var (
+	errConnectionFailed = errors.New("connection failed")
+	errReadFailed       = errors.New("read failed")
 )
 
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	testNames(t, "SELECT name FROM users", db.DBService.GetNames, []string{"Mirat", "Ivan", "Mirat"})
 }
 
 func TestGetUniqueNames(t *testing.T) {
+	t.Parallel()
+
 	testNames(t, "SELECT DISTINCT name FROM users", db.DBService.GetUniqueNames, []string{"Mirat", "Ivan"})
 }
 
@@ -49,7 +57,7 @@ func testNames(t *testing.T, sqlQuery string, fetch func(db.DBService) ([]string
 		},
 		{
 			name:      "query error",
-			queryErr:  errors.New("connection failed"),
+			queryErr:  errConnectionFailed,
 			errPrefix: "db query: ",
 		},
 		{
@@ -59,13 +67,15 @@ func testNames(t *testing.T, sqlQuery string, fetch func(db.DBService) ([]string
 		},
 		{
 			name:      "row error",
-			rows:      newRows().AddRow("Ivan").AddRow("Mirat").RowError(1, errors.New("read failed")),
+			rows:      newRows().AddRow("Ivan").AddRow("Mirat").RowError(1, errReadFailed),
 			errPrefix: "rows error: ",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
 			if err != nil {
 				t.Fatal(err)

@@ -3,18 +3,21 @@ package wifi_test
 import (
 	"errors"
 	"net"
+	"task-6/internal/wifi"
 	"testing"
 
 	mdlwifi "github.com/mdlayher/wifi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"task-6/internal/wifi"
 )
 
 //go:generate mockery --name WiFiHandle --dir . --testonly --with-expecter --outpkg wifi_test --filename WiFiHandle_test.go --output .
 
+var errAccessDenied = errors.New("access denied")
+
 func TestGetAddresses(t *testing.T) {
+	t.Parallel()
+
 	first := net.HardwareAddr{0x02, 0, 0, 0, 0, 1}
 	second := net.HardwareAddr{0x02, 0, 0, 0, 0, 2}
 
@@ -39,19 +42,21 @@ func TestGetAddresses(t *testing.T) {
 		},
 		{
 			name: "interfaces error",
-			err:  errors.New("access denied"),
+			err:  errAccessDenied,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			handle := NewWiFiHandle(t)
 			handle.EXPECT().Interfaces().Return(tt.interfaces, tt.err).Once()
 
 			addresses, err := wifi.New(handle).GetAddresses()
 			if tt.err != nil {
 				require.ErrorIs(t, err, tt.err)
-				assert.ErrorContains(t, err, "getting interfaces: ")
+				require.ErrorContains(t, err, "getting interfaces: ")
 				assert.Nil(t, addresses)
 
 				return
@@ -64,6 +69,8 @@ func TestGetAddresses(t *testing.T) {
 }
 
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name       string
 		interfaces []*mdlwifi.Interface
@@ -85,19 +92,21 @@ func TestGetNames(t *testing.T) {
 		},
 		{
 			name: "interfaces error",
-			err:  errors.New("access denied"),
+			err:  errAccessDenied,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			handle := NewWiFiHandle(t)
 			handle.EXPECT().Interfaces().Return(tt.interfaces, tt.err).Once()
 
 			names, err := wifi.New(handle).GetNames()
 			if tt.err != nil {
 				require.ErrorIs(t, err, tt.err)
-				assert.ErrorContains(t, err, "getting interfaces: ")
+				require.ErrorContains(t, err, "getting interfaces: ")
 				assert.Nil(t, names)
 
 				return
