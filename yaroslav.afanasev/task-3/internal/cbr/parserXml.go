@@ -7,9 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"golang.org/x/net/html/charset"
-
 	"github.com/Jaroslaw-super1/task-3/internal/currency"
+	"golang.org/x/net/html/charset"
 )
 
 var ErrNoValutes = errors.New("no valutes found in XML")
@@ -39,7 +38,9 @@ func Parse(path string) ([]currency.Rate, error) {
 	rates := make([]currency.Rate, 0, len(doc.Valutes))
 
 	for _, entry := range doc.Valutes {
-		if strings.TrimSpace(entry.NumCode) == "" {
+		if strings.TrimSpace(entry.NumCode) == "" &&
+			strings.TrimSpace(entry.CharCode) == "" &&
+			strings.TrimSpace(entry.Value) == "" {
 			continue
 		}
 

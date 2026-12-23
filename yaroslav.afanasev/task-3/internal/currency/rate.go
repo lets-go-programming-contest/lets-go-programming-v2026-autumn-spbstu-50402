@@ -27,16 +27,28 @@ type Valute struct {
 }
 
 func NewRate(numCodeRaw, charCodeRaw, valueRaw string) (Rate, error) {
-	numCode, err := strconv.Atoi(strings.TrimSpace(numCodeRaw))
-	if err != nil {
-		return Rate{}, fmt.Errorf("некорректный NumCode %q: %w", numCodeRaw, err)
+	numCode := 0
+
+	if trimmed := strings.TrimSpace(numCodeRaw); trimmed != "" {
+		var err error
+
+		numCode, err = strconv.Atoi(trimmed)
+		if err != nil {
+			return Rate{}, fmt.Errorf("некорректный NumCode %q: %w", numCodeRaw, err)
+		}
 	}
 
-	normalized := strings.ReplaceAll(strings.TrimSpace(valueRaw), ",", ".")
+	value := 0.0
 
-	value, err := strconv.ParseFloat(normalized, 64)
-	if err != nil {
-		return Rate{}, fmt.Errorf("некорректное Value %q: %w", valueRaw, err)
+	if trimmed := strings.TrimSpace(valueRaw); trimmed != "" {
+		normalized := strings.ReplaceAll(trimmed, ",", ".")
+
+		var err error
+
+		value, err = strconv.ParseFloat(normalized, 64)
+		if err != nil {
+			return Rate{}, fmt.Errorf("некорректное Value %q: %w", valueRaw, err)
+		}
 	}
 
 	return Rate{
