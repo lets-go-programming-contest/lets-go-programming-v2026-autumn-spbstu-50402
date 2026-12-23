@@ -12,8 +12,23 @@ import (
 )
 
 func TestGetNames(t *testing.T) {
+	testNames(t, "SELECT name FROM users", db.DBService.GetNames, []string{"Mirat", "Ivan", "Mirat"})
+}
+
+func TestGetUniqueNames(t *testing.T) {
+	testNames(t, "SELECT DISTINCT name FROM users", db.DBService.GetUniqueNames, []string{"Mirat", "Ivan"})
+}
+
+func testNames(t *testing.T, sqlQuery string, fetch func(db.DBService) ([]string, error), names []string) {
+	t.Helper()
+
 	newRows := func() *sqlmock.Rows {
 		return sqlmock.NewRows([]string{"name"})
+	}
+
+	rows := newRows()
+	for _, name := range names {
+		rows.AddRow(name)
 	}
 
 	tests := []struct {
@@ -24,9 +39,9 @@ func TestGetNames(t *testing.T) {
 		errPrefix string
 	}{
 		{
-			name: "preserves order and duplicates",
-			rows: newRows().AddRow("Mirat").AddRow("Ivan").AddRow("Mirat"),
-			want: []string{"Mirat", "Ivan", "Mirat"},
+			name: "returns names in query order",
+			rows: rows,
+			want: names,
 		},
 		{
 			name: "empty result",
@@ -57,14 +72,14 @@ func TestGetNames(t *testing.T) {
 			}
 			defer conn.Close()
 
-			query := mock.ExpectQuery("SELECT name FROM users")
+			query := mock.ExpectQuery(sqlQuery)
 			if tt.queryErr != nil {
 				query.WillReturnError(tt.queryErr)
 			} else {
 				query.WillReturnRows(tt.rows).RowsWillBeClosed()
 			}
 
-			got, err := db.New(conn).GetNames()
+			got, err := fetch(db.New(conn))
 			if tt.errPrefix == "" {
 				if err != nil {
 					t.Fatal(err)
