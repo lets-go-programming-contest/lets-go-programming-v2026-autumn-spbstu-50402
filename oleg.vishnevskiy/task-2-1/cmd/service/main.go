@@ -6,13 +6,13 @@ import (
 )
 
 const (
-	minVal = 1
-	maxVal = 1000
+	minVal  = 1
+	maxVal  = 1000
 	minTemp = 15
 	maxTemp = 30
 	noTemp  = -1
-	moreEq = ">="
-	lessEq = "<="
+	moreEq  = ">="
+	lessEq  = "<="
 )
 
 var (
@@ -25,75 +25,92 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	for i := 0; i < n; i++ {
+
+	for range n {
 		k, err := readCount()
 		if err != nil {
 			return err
 		}
+
 		if err := calcDepartment(k); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
 func calcDepartment(k int) error {
 	minT, maxT := minTemp, maxTemp
-	for i := 0; i < k; i++ {
-		op, val, err := readSign()
+
+	for range k {
+		operator, value, err := readSign()
 		if err != nil {
 			return err
 		}
-		if err := updateBounds(op, val, &minT, &maxT); err != nil {
+
+		if err := updateBounds(operator, value, &minT, &maxT); err != nil {
 			return err
 		}
+
 		fmt.Println(checkOptimal(minT, maxT))
 	}
+
 	return nil
 }
 
 func readCount() (int, error) {
-	var v int
-	if _, err := fmt.Scan(&v); err != nil {
+	var value int
+
+	if _, err := fmt.Scan(&value); err != nil {
 		return 0, errInvalidFmt
 	}
-	if v < minVal {
+
+	if value < minVal {
 		return 0, errInvalidFmt
 	}
-	if v > maxVal {
+
+	if value > maxVal {
 		return 0, errValTooHigh
 	}
-	return v, nil
+
+	return value, nil
 }
 
 func readSign() (string, int, error) {
-	var op string
-	if _, err := fmt.Scan(&op); err != nil {
+	var operator string
+
+	if _, err := fmt.Scan(&operator); err != nil {
 		return "", 0, errInvalidFmt
 	}
-	if op != moreEq && op != lessEq {
+
+	if operator != moreEq && operator != lessEq {
 		return "", 0, errInvalidFmt
 	}
-	var val int
-	if _, err := fmt.Scan(&val); err != nil {
+
+	var value int
+
+	if _, err := fmt.Scan(&value); err != nil {
 		return "", 0, errInvalidFmt
 	}
-	return op, val, nil
+
+	return operator, value, nil
 }
 
-func updateBounds(op string, val int, minT, maxT *int) error {
-	switch op {
+func updateBounds(operator string, value int, minT, maxT *int) error {
+	switch operator {
 	case moreEq:
-		if val > *minT {
-			*minT = val
+		if value > *minT {
+			*minT = value
 		}
 	case lessEq:
-		if val < *maxT {
-			*maxT = val
+		if value < *maxT {
+			*maxT = value
 		}
 	default:
 		return errInvalidFmt
 	}
+
 	return nil
 }
 
@@ -101,6 +118,7 @@ func checkOptimal(minT, maxT int) int {
 	if minT > maxT {
 		return noTemp
 	}
+
 	return minT
 }
 
