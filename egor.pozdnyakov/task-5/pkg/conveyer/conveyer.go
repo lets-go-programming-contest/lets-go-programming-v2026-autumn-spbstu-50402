@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sync/errgroup"
 )
@@ -14,6 +15,7 @@ const undefinedData = "undefined"
 var (
 	ErrChanNotFound = errors.New("chan not found")
 	ErrStopped      = errors.New("conveyer is stopped")
+	ErrAlreadyRun   = errors.New("conveyer has already been run")
 )
 
 type (
@@ -29,6 +31,7 @@ type Conveyer struct {
 	mu       sync.RWMutex
 	channels map[string]chan string
 	stages   []stage
+	started  atomic.Bool
 	stopped  chan struct{}
 	senders  sync.WaitGroup
 }
@@ -39,6 +42,7 @@ func New(size int) *Conveyer {
 		mu:       sync.RWMutex{},
 		channels: make(map[string]chan string),
 		stages:   nil,
+		started:  atomic.Bool{},
 		stopped:  make(chan struct{}),
 		senders:  sync.WaitGroup{},
 	}
@@ -81,6 +85,10 @@ func (c *Conveyer) RegisterSeparator(separator Separator, input string, outputs 
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
+	if !c.started.CompareAndSwap(false, true) {
+		return ErrAlreadyRun
+	}
+
 	defer c.closeChannels()
 
 	group, groupCtx := errgroup.WithContext(ctx)
