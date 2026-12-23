@@ -1,0 +1,85 @@
+package db_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+
+	"task-6/internal/db"
+)
+
+func TestGetNames(t *testing.T) {
+	newRows := func() *sqlmock.Rows {
+		return sqlmock.NewRows([]string{"name"})
+	}
+
+	tests := []struct {
+		name      string
+		rows      *sqlmock.Rows
+		queryErr  error
+		want      []string
+		errPrefix string
+	}{
+		{
+			name: "preserves order and duplicates",
+			rows: newRows().AddRow("Mirat").AddRow("Ivan").AddRow("Mirat"),
+			want: []string{"Mirat", "Ivan", "Mirat"},
+		},
+		{
+			name: "empty result",
+			rows: newRows(),
+		},
+		{
+			name:      "query error",
+			queryErr:  errors.New("connection failed"),
+			errPrefix: "db query: ",
+		},
+		{
+			name:      "scan error",
+			rows:      newRows().AddRow(nil),
+			errPrefix: "rows scanning: ",
+		},
+		{
+			name:      "row error",
+			rows:      newRows().AddRow("Ivan").AddRow("Mirat").RowError(1, errors.New("read failed")),
+			errPrefix: "rows error: ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			conn, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+
+			query := mock.ExpectQuery("SELECT name FROM users")
+			if tt.queryErr != nil {
+				query.WillReturnError(tt.queryErr)
+			} else {
+				query.WillReturnRows(tt.rows).RowsWillBeClosed()
+			}
+
+			got, err := db.New(conn).GetNames()
+			if tt.errPrefix == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.HasPrefix(err.Error(), tt.errPrefix) {
+				t.Fatalf("expected error starting with %q, got %v", tt.errPrefix, err)
+			}
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+}
