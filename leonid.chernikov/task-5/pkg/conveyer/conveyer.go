@@ -6,38 +6,43 @@ import (
 	"sync"
 )
 
-const undefinedValue = "undefined"
-
 var (
-	errChanNotFound    = errors.New("chan not found")
-	errConveyerStopped = errors.New("conveyer stopped")
+	errChanNotFound           = errors.New("chan not found")
+	errConveyerStopped        = errors.New("conveyer stopped")
+	errConveyerAlreadyStarted = errors.New("conveyer already started")
 )
+
+const undefinedValue = "undefined"
 
 type Handler interface {
 	Process(ctx context.Context) error
 }
 
 type Conveyer struct {
-	size     int
-	channels map[string]chan string
-	handlers []Handler
-	mutex    sync.RWMutex
-	done     chan struct{}
+	size          int
+	channels      map[string]chan string
+	handlers      []Handler
+	mutex         sync.RWMutex
+	registryMutex sync.Mutex
+	done          chan struct{}
+	started       bool
 }
 
 func New(size int) *Conveyer {
 	return &Conveyer{
-		size:     size,
-		channels: make(map[string]chan string),
-		handlers: make([]Handler, 0),
-		mutex:    sync.RWMutex{},
-		done:     make(chan struct{}),
+		size:          size,
+		channels:      make(map[string]chan string),
+		handlers:      make([]Handler, 0),
+		mutex:         sync.RWMutex{},
+		registryMutex: sync.Mutex{},
+		done:          make(chan struct{}),
+		started:       false,
 	}
 }
 
 func (c *Conveyer) getOrCreateChannel(name string) chan string {
-	channel, ok := c.channels[name]
-	if !ok {
+	channel, exists := c.channels[name]
+	if !exists {
 		channel = make(chan string, c.size)
 		c.channels[name] = channel
 	}
@@ -50,6 +55,13 @@ func (c *Conveyer) RegisterDecorator(
 	input string,
 	output string,
 ) {
+	c.registryMutex.Lock()
+	defer c.registryMutex.Unlock()
+
+	if c.started {
+		return
+	}
+
 	decorator := newDecorator(
 		handlerFunc,
 		c.getOrCreateChannel(input),
@@ -64,7 +76,15 @@ func (c *Conveyer) RegisterMultiplexer(
 	inputs []string,
 	output string,
 ) {
+	c.registryMutex.Lock()
+	defer c.registryMutex.Unlock()
+
+	if c.started {
+		return
+	}
+
 	inputChannels := make([]chan string, len(inputs))
+
 	for i, name := range inputs {
 		inputChannels[i] = c.getOrCreateChannel(name)
 	}
@@ -83,7 +103,15 @@ func (c *Conveyer) RegisterSeparator(
 	input string,
 	outputs []string,
 ) {
+	c.registryMutex.Lock()
+	defer c.registryMutex.Unlock()
+
+	if c.started {
+		return
+	}
+
 	outputChannels := make([]chan string, len(outputs))
+
 	for i, name := range outputs {
 		outputChannels[i] = c.getOrCreateChannel(name)
 	}
@@ -98,6 +126,17 @@ func (c *Conveyer) RegisterSeparator(
 }
 
 func (c *Conveyer) Run(ctx context.Context) error {
+	c.registryMutex.Lock()
+
+	if c.started {
+		c.registryMutex.Unlock()
+
+		return errConveyerAlreadyStarted
+	}
+
+	c.started = true
+	c.registryMutex.Unlock()
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -108,10 +147,10 @@ func (c *Conveyer) Run(ctx context.Context) error {
 	waitGroup.Add(len(c.handlers))
 
 	for _, handler := range c.handlers {
-		go func(h Handler) {
+		go func(handler Handler) {
 			defer waitGroup.Done()
 
-			err := h.Process(ctx)
+			err := handler.Process(ctx)
 			if err != nil {
 				errChan <- err
 			}
@@ -142,13 +181,16 @@ func (c *Conveyer) Run(ctx context.Context) error {
 }
 
 func (c *Conveyer) Send(input string, data string) error {
-	c.mutex.RLock()
-	defer c.mutex.RUnlock()
+	c.registryMutex.Lock()
+	channel, exists := c.channels[input]
+	c.registryMutex.Unlock()
 
-	channel, ok := c.channels[input]
-	if !ok {
+	if !exists {
 		return errChanNotFound
 	}
+
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 
 	select {
 	case <-c.done:
@@ -165,7 +207,10 @@ func (c *Conveyer) Send(input string, data string) error {
 }
 
 func (c *Conveyer) Recv(output string) (string, error) {
+	c.registryMutex.Lock()
 	channel, exists := c.channels[output]
+	c.registryMutex.Unlock()
+
 	if !exists {
 		return "", errChanNotFound
 	}
