@@ -4,10 +4,21 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/voleg904/task-6/internal/db"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/voleg904/task-6/internal/db"
+)
+
+const (
+	query       = "SELECT name FROM users"
+	uniqueQuery = "SELECT DISTINCT name FROM users"
+)
+
+var (
+	errQuery            = errors.New("query error")
+	errIterationFailure = errors.New("iteration failed")
 )
 
 type dbTestCase struct {
@@ -15,25 +26,18 @@ type dbTestCase struct {
 	rows     *sqlmock.Rows
 	queryErr error
 	need     []string
-	needErr   string
+	needErr  string
 }
 
-const (
-	query = "SELECT name FROM users"
-	uniqueQuery = "SELECT DISTINCT name FROM users"
-)
-
-var (
-	errQuery = errors.New("query error")
-    errIterationFailure = errors.New("iteration failed")
-
-)
-
 func TestGetNames(t *testing.T) {
+	t.Parallel()
+
 	cases := []dbTestCase{
 		{
 			name: "multiple rows",
-			rows: sqlmock.NewRows([]string{"name"}).AddRow("name1").AddRow("name2"),
+			rows: sqlmock.NewRows([]string{"name"}).
+				AddRow("name1").
+				AddRow("name2"),
 			need: []string{"name1", "name2"},
 		},
 		{
@@ -54,8 +58,11 @@ func TestGetNames(t *testing.T) {
 			needErr: "rows scanning:",
 		},
 		{
-			name:    "rows.Err error",
-			rows:    sqlmock.NewRows([]string{"name"}).AddRow("name1").AddRow("name2").RowError(1, errIterationFailure),
+			name: "rows.Err error",
+			rows: sqlmock.NewRows([]string{"name"}).
+				AddRow("name1").
+				AddRow("name2").
+				RowError(1, errIterationFailure),
 			need:    nil,
 			needErr: "rows error: iteration failed",
 		},
@@ -67,10 +74,15 @@ func TestGetNames(t *testing.T) {
 }
 
 func TestGetUniqueNames(t *testing.T) {
+	t.Parallel()
+
 	cases := []dbTestCase{
 		{
 			name: "success with multiple rows",
-			rows: sqlmock.NewRows([]string{"name"}).AddRow("name1").AddRow("name2").AddRow("name3"),
+			rows: sqlmock.NewRows([]string{"name"}).
+				AddRow("name1").
+				AddRow("name2").
+				AddRow("name3"),
 			need: []string{"name1", "name2", "name3"},
 		},
 		{
@@ -91,8 +103,11 @@ func TestGetUniqueNames(t *testing.T) {
 			needErr: "rows scanning:",
 		},
 		{
-			name:    "row error",
-			rows:    sqlmock.NewRows([]string{"name"}).AddRow("name1").AddRow("name2").RowError(1, errIterationFailure),
+			name: "row error",
+			rows: sqlmock.NewRows([]string{"name"}).
+				AddRow("name1").
+				AddRow("name2").
+				RowError(1, errIterationFailure),
 			need:    nil,
 			needErr: "rows error: iteration failed",
 		},
@@ -103,13 +118,21 @@ func TestGetUniqueNames(t *testing.T) {
 	})
 }
 
-func runDBTests(t *testing.T, query string, cases []dbTestCase, method func(db.DBService) ([]string, error)) {
+func runDBTests(
+	t *testing.T,
+	query string,
+	cases []dbTestCase,
+	method func(db.DBService) ([]string, error),
+) {
 	t.Helper()
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
 			sqlDB, mock, err := sqlmock.New()
 			require.NoError(t, err)
+
 			defer sqlDB.Close()
 
 			if tc.queryErr != nil {
