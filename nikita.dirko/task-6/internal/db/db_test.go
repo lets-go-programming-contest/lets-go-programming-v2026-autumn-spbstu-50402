@@ -16,6 +16,15 @@ var (
 	errRowsIterationFailed = errors.New("rows iteration failed")
 )
 
+type getNamesTestCase struct {
+	name            string
+	rows            func() *sqlmock.Rows
+	queryErr        error
+	want            []string
+	wantErr         error
+	wantErrContains string
+}
+
 type testDB struct {
 	service db.DBService
 	mock    sqlmock.Sqlmock
@@ -55,14 +64,7 @@ func TestGetUniqueNames(t *testing.T) {
 func helperGetNamesTests(t *testing.T, queryPattern string, getNames func(db.DBService) ([]string, error)) {
 	t.Helper()
 
-	tests := []struct {
-		name            string
-		rows            func() *sqlmock.Rows
-		queryErr        error
-		want            []string
-		wantErr         error
-		wantErrContains string
-	}{
+	tests := []getNamesTestCase{
 		{
 			name: "multiple names",
 			rows: func() *sqlmock.Rows {
