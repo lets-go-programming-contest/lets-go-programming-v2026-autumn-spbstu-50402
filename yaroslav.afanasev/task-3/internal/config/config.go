@@ -1,8 +1,6 @@
 package config
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -10,39 +8,32 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var (
-	errMissingInputFile  = errors.New("required field input-file is missing")
-	errMissingOutputFile = errors.New("required field output-file is missing")
-)
-
 type Config struct {
 	InputFile  string `yaml:"input-file"`
 	OutputFile string `yaml:"output-file"`
 }
 
-func Load(path string) (Config, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Config{}, fmt.Errorf("read configuration file %q: %w", path, err)
-	}
-
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	decoder.KnownFields(true)
-
+func Read(path string) (Config, error) {
 	var cfg Config
-	if err := decoder.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("decode YAML config %q: %w", path, err)
+
+	file, err := os.Open(path)
+	if err != nil {
+		return cfg, fmt.Errorf("открытие файла %q: %w", path, err)
+	}
+	defer file.Close()
+
+	if err := yaml.NewDecoder(file).Decode(&cfg); err != nil {
+		return cfg, fmt.Errorf("декодирование YAML %q: %w", path, err)
 	}
 
 	cfg.InputFile = strings.TrimSpace(cfg.InputFile)
 	cfg.OutputFile = strings.TrimSpace(cfg.OutputFile)
 
 	if cfg.InputFile == "" {
-		return Config{}, errMissingInputFile
+		return cfg, fmt.Errorf("в конфигурации %q не указан input-file", path)
 	}
-
 	if cfg.OutputFile == "" {
-		return Config{}, errMissingOutputFile
+		return cfg, fmt.Errorf("в конфигурации %q не указан output-file", path)
 	}
 
 	return cfg, nil

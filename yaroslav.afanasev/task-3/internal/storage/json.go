@@ -2,46 +2,29 @@ package storage
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/Jaroslaw-super1/task-3/internal/currency"
 )
 
-var errEmptyOutputPath = errors.New("output file path is empty")
-
-const (
-	filePerms = 0o600
-	dirPerms  = 0o750
-)
-
-func WriteJSON[T any](path string, data T) error {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return errEmptyOutputPath
-	}
-
-	encoded, err := json.MarshalIndent(data, "", "  ")
-	if err != nil {
-		return fmt.Errorf("encode JSON data: %w", err)
-	}
-
-	if err := createParentDirectory(path); err != nil {
-		return err
-	}
-
-	if err := os.WriteFile(path, encoded, filePerms); err != nil {
-		return fmt.Errorf("write JSON file %q: %w", path, err)
-	}
-
-	return nil
-}
-
-func createParentDirectory(path string) error {
+func Save(path string, rates []currency.Rate) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, dirPerms); err != nil {
-		return fmt.Errorf("create output directory %q: %w", dir, err)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("создание директории %q: %w", dir, err)
+		}
+	}
+
+	data, err := json.MarshalIndent(rates, "", "  ")
+	if err != nil {
+		return fmt.Errorf("сериализация JSON: %w", err)
+	}
+	data = append(data, '\n')
+
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("запись файла %q: %w", path, err)
 	}
 
 	return nil
